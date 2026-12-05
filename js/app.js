@@ -225,7 +225,20 @@ async function compute() {
   });
   const boundsP = glpkP.then(g => g ? solveBounds(model, clues, settings, g) : null).catch(err => ({ error: String(err) }));
   last = { post: null, bounds: null };
+  const runWorker = (seeds) => new Promise(res => {
+    const h = e => { if (e.data.id === id) { worker.removeEventListener('message', h); res(e.data); } };
+    worker.addEventListener('message', h); worker.postMessage({ id, clues, settings, seeds });
+  });
   postP.then(post => { if (id !== reqId) return; last.post = post; renderResults(); });
+  // if few boards matched, sample again starting from boards the solver found
+  Promise.all([postP, boundsP]).then(async ([post, bounds]) => {
+    if (id !== reqId || !bounds || !bounds.seeds || bounds.infeasible) return;
+    const n = post && post.ok && post.res ? post.res.n : 0;
+    if (n >= 200) return;
+    const again = await runWorker(bounds.seeds);
+    if (id !== reqId) return;
+    if (again.ok && again.res && again.res.n > n) { last.post = again; renderResults(); }
+  });
   boundsP.then(bounds => { if (id !== reqId) return; last.bounds = bounds; renderResults(); });
 }
 function setStatus(t, cls = '') { const s = $('status'); s.textContent = t; s.className = 'status ' + cls; }
@@ -252,8 +265,10 @@ function renderResults() {
     setStatus(res && res.error ? L.noCatalog : (post && !post.ok ? L.error(post.error) : L.noMatch), 'warn');
     $('bid-head').textContent = '—'; $('bids').innerHTML = ''; return;
   }
-  $('r-mean').textContent = fmt(res.mean);
-  $('r-range').textContent = L.likely(fmt(res.p05), fmt(res.p95));
+  const okB = bounds && !bounds.error && !bounds.infeasible;
+  const clamp = v => okB ? Math.min(bounds.max, Math.max(bounds.min, v)) : v;
+  $('r-mean').textContent = fmt(clamp(res.mean));
+  $('r-range').textContent = L.likely(fmt(clamp(res.p05)), fmt(clamp(res.p95)));
   const q = res.quality === 'exact' ? '' : res.quality === 'approx' ? L.approx : L.rough;
   setStatus(L.sampled(res.n.toLocaleString(), post.ms) + q + (!bounds ? L.boundsPending : bounds.error ? L.boundsNA : ''), res.quality === 'exact' ? '' : 'warn');
   renderBids(res, bounds);

@@ -52,6 +52,8 @@ Then rebuild the data from this repo folder:
 python3 tools/update_data.py ../../AI/random/recognizer/data/catalog.json --showoff ../../AI/random/results_all --mine ../../AI/random/results_my
 ```
 
+To force a specific average instead (for example, if you know a typical board is about 5M), add `--target 5100000`. The site currently ships with `--target 5100000`, which puts the no-clue estimate at about 5M.
+
 **Bias correction.** Show-off boards are down-weighted by value, using a weight of exp(−β·value). β is chosen so their weighted average matches the average of your own boards. While you have only a few of your own, that target is pulled partway toward the show-off average, so one unusual game can't swing it. The correction strengthens automatically as you add games, and the script prints the β it chose and the corrected average.
 
 ## How it works

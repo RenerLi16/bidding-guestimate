@@ -155,6 +155,18 @@ export function trivialInfeasible(lp, G) {
   return null;
 }
 
+// turn an integer solution into a starting board for the sampler: { slots: [item per reveal], free: [items] }
+function seedFrom(model, clues, vars) {
+  const x = {}; for (const k in vars) if (k[0] === 'x' && vars[k] > 0.5) x[+k.slice(1)] = Math.round(vars[k]);
+  const slots = (clues.reveals || []).map((rv, s_) => {
+    for (const k of allowedFor(model, rv)) if ((vars[`y${s_}_${k}`] || 0) > 0.5) return k;
+    return allowedFor(model, rv)[0];
+  });
+  for (const k of slots) x[k] = (x[k] || 0) - 1;
+  const free = []; for (const k in x) for (let j = 0; j < x[k]; j++) free.push(+k);
+  return { slots, free };
+}
+
 export async function solveBounds(model, clues, s, glpk, mipSeconds = 1.5) {
   const out = {};
   for (const dir of ['min', 'max']) {
@@ -165,6 +177,7 @@ export async function solveBounds(model, clues, s, glpk, mipSeconds = 1.5) {
     const res = await glpk.solve(lp, { msglev: glpk.GLP_MSG_OFF, tmlim: mipSeconds, mipgap: 0 });
     const st = res.result.status;
     if (st === glpk.GLP_NOFEAS || st === glpk.GLP_INFEAS) return { infeasible: true };
+    if (st === glpk.GLP_OPT || st === glpk.GLP_FEAS) (out.seeds = out.seeds || []).push(seedFrom(model, clues, res.result.vars));
     if (st === glpk.GLP_OPT) { out[dir] = Math.round(res.result.z); out[dir + 'Exact'] = true; continue; }
     // not proven optimal in time: fall back to the relaxed problem, whose optimum is a guaranteed outer bound
     const relaxed = { ...lp, generals: [], binaries: [], bounds: [...(lp.bounds || []), ...lp.binaries.map(n => ({ name: n, type: glpk.GLP_DB, lb: 0, ub: 1 }))] };
@@ -224,10 +237,12 @@ export function sample(model, clues, s, opts = {}) {
     const sumF = new Float64Array(5);
     // state
     const cnt = new Float64Array(NG), val = new Float64Array(NG), til = new Float64Array(NG), per = new Float64Array(NG);
+    for (const c of cons) { c.a = 0; c.b = 0; }   // per-chain counters for max/one clues
     const copies = new Int32Array(items.length);
     let excess = 0;
+    const seed = opts.seeds && opts.seeds.length ? opts.seeds[ch % opts.seeds.length] : null;
     const free = [];                         // item indices
-    const slots = slotsDef.map(sd => ({ ...sd, cur: pick(sd.cum, sd.allowed) }));
+    const slots = slotsDef.map((sd, si) => ({ ...sd, cur: seed ? seed.slots[si] : pick(sd.cum, sd.allowed) }));
     const addItem = (k, sign) => {
       const it = items[k];
       for (const gi of memb[k]) {
@@ -243,7 +258,8 @@ export function sample(model, clues, s, opts = {}) {
     };
     // initial board from the prior
     for (const sl of slots) addItem(sl.cur, 1);
-    for (let r = 0; r < 5; r++) {
+    if (seed) for (const k of seed.free) { free.push(k); addItem(k, 1); }
+    else for (let r = 0; r < 5; r++) {
       const cp = model.DATA.countPrior[r];
       let u = R(), acc = 0, n = cp.lo;
       for (let j = 0; j < cp.p.length; j++) { acc += cp.p[j]; if (u <= acc) { n = cp.lo + j; break; } }
@@ -298,7 +314,9 @@ export function sample(model, clues, s, opts = {}) {
         if (c.kind === 'one' && c.b === 0) return false;
       }
       const T = til[0];
-      return !(T < L.tMin || T > L.tMax || cnt[1] > L.zMax || (L.cap && val[0] > L.cap * 1.005) || excess > 0);
+      if (T < L.tMin || T > L.tMax || cnt[1] > L.zMax || (L.cap && val[0] > L.cap) || excess > 0) return false;
+      if (L.rLo) { for (let r = 0; r < 5; r++) if (cnt[1 + r] < L.rLo[r] || cnt[1 + r] > L.rHi[r]) return false; if (cnt[0] < L.nLo || cnt[0] > L.nHi) return false; }
+      return true;
     };
     // log prior pieces that change with moves
     const logCountR = r => model.logCount[r](cnt[1 + r]);
@@ -307,14 +325,14 @@ export function sample(model, clues, s, opts = {}) {
     const movable = slots.filter(sl => !sl.fixed);
     for (let step = 0; step < total; step++) {
       const burning = step < burn;
-      const lam = burning ? 0.3 + 40 * Math.pow(step / burn, 2) : 40;
+      const lam = (burning && !seed) ? 0.3 + 40 * Math.pow(step / burn, 2) : 40;
       const u = R();
       // snapshot helpers
       const T0 = til[0], V0 = val[0];
       let logq = 0, logp = 0;        // proposal correction and prior change
       let undo = null;
       const nFree = free.length;
-      if (burning && u < 0.25 && cons.length) {
+      if (burning && !seed && u < 0.25 && cons.length) {
         // greedy repair (burn-in only): replace one element in a violated group with the best of a few candidates
         const c = cons[Math.floor(R() * cons.length)];
         const cands = [];

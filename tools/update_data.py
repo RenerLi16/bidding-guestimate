@@ -8,6 +8,7 @@ Usage:
 CATALOG_JSON  recognizer/data/catalog.json
 --showoff     recognizer result folders of boards collected from posts/comments (biased toward high values)
 --mine        recognizer result folders of boards from your own games, kept regardless of outcome (unbiased)
+--target N    average board value to correct toward (overrides the automatic target from --mine)
 Only boards verified against the on-screen board value are used.
 
 Bias correction: show-off boards are weighted by exp(-beta * value), with beta chosen so their weighted
@@ -47,19 +48,22 @@ def main():
     args = sys.argv[1:]
     if not args or '--showoff' not in args: sys.exit(__doc__)
     cat = json.load(open(args[0], encoding='utf-8'))
-    showoff, mine, cur = [], [], None
-    for a in args[1:]:
+    showoff, mine, cur, target = [], [], None, None
+    it = iter(args[1:])
+    for a in it:
         if a == '--showoff': cur = showoff
         elif a == '--mine': cur = mine
+        elif a == '--target': target = float(next(it).replace(',', ''))
         else: cur.append(a)
     byid = {c['id']: c for c in cat}
     bs, bm = load(showoff), load(mine)
     value = lambda its: sum(byid[i]['value'] for i in its)
     vs = [value(i) for i in bs.values()]; vm = [value(i) for i in bm.values()]
     beta = 0.0
-    if vm:
+    if target is None and vm:
         K = 2                                         # show-off average counts like K of your boards while you have few
         target = (sum(vm) + K * (sum(vs) / len(vs))) / (len(vm) + K)
+    if target is not None:
         lo_b, hi_b = 0.0, 5e-6
         for _ in range(60):                           # weighted mean decreases as beta grows: bisect
             mid = (lo_b + hi_b) / 2
