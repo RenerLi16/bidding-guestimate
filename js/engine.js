@@ -58,9 +58,9 @@ function rowOf(clues, gi) {
 const num = x => (x === null || x === undefined || x === '' || Number.isNaN(Number(x))) ? null : Number(x);
 
 // allowed catalog items for a reveal
-export function allowedFor(model, rv) {
+export function allowedFor(model, rv, shapes) {
   if (rv.item !== null && rv.item !== undefined) return [rv.item];
-  return model.items.filter(i =>
+  return model.items.filter(i => (!shapes || shapes.includes(i.w + 'x' + i.h)) &&
     (rv.rarity === null || rv.rarity === undefined || i.r === rv.rarity) &&
     (rv.type === null || rv.type === undefined || i.t === rv.type) &&
     (!rv.w || (i.w === rv.w && i.h === rv.h))).map(i => i.k);
@@ -71,6 +71,34 @@ export function prefixTiles(clues) {
   let m = 0;
   for (const rv of clues.reveals || []) for (const [r, c] of rv.cells) m = Math.max(m, r * COLS + c + 1);
   return m;
+}
+
+// Geometry from the reveals: which shapes fit around each partial reveal, and how many items of each shape
+// can fit in the unrevealed space (an upper bound: cells coverable by that shape / its area).
+export function geometry(clues) {
+  const rv = clues.reveals || [];
+  const key = (r, c) => r * COLS + c;
+  const taken = new Map();                       // cell -> reveal index
+  rv.forEach((x, i) => { if (!x.partial && x.w) x.cells.forEach(([r, c]) => taken.set(key(r, c), i)); });
+  rv.forEach((x, i) => { if (x.partial || !x.w) x.cells.forEach(([r, c]) => taken.set(key(r, c), i)); });
+  const freeCell = (r, c, own) => r >= 0 && r < ROWS && c >= 0 && c < COLS && (!taken.has(key(r, c)) || taken.get(key(r, c)) === own);
+  const fits = (r0, c0, w, h, own) => { for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) if (!freeCell(r, c, own)) return false; return true; };
+  // shapes possible for each partial reveal
+  const partialShapes = rv.map((x, i) => {
+    if (!(x.partial || !x.w)) return null;
+    const [r, c] = x.cells[0];
+    return SHAPES.filter(([w, h]) => { for (let dr = 0; dr < h; dr++) for (let dc = 0; dc < w; dc++) if (fits(r - dr, c - dc, w, h, i)) return true; return false; })
+      .map(([w, h]) => w + 'x' + h);
+  });
+  // capacity of the unrevealed space per shape
+  const cap = {};
+  for (const [w, h] of SHAPES) {
+    const cov = new Set();
+    for (let r = 0; r + h <= ROWS; r++) for (let c = 0; c + w <= COLS; c++) if (fits(r, c, w, h, -1))
+      for (let a = r; a < r + h; a++) for (let b = c; b < c + w; b++) cov.add(key(a, b));
+    cap[w + 'x' + h] = Math.floor(cov.size / (w * h));
+  }
+  return { partialShapes, cap };
 }
 
 export function limits(model, s, clues) {
@@ -95,18 +123,28 @@ export function buildLP(model, clues, s, direction, G) {
   const rows = [];
   const bounds = items.map(i => ({ name: X(i.k), type: L.copies ? G.GLP_DB : G.GLP_LO, lb: 0, ub: L.copies || 0 }));
   const binaries = [];
+  const GEO = geometry(clues);
+  const allowedS = s_ => allowedFor(model, clues.reveals[s_], GEO.partialShapes[s_]);
   const add = (name, vars, type, lb, ub) => rows.push({ name, vars, bnds: { type, lb, ub } });
   const sumVars = (pred, coef) => items.filter(pred).map(i => ({ name: X(i.k), coef: coef(i) })).filter(v => v.coef !== 0);
   // reveals: each revealed item is a distinct item on the board
   (clues.reveals || []).forEach((rv, s_) => {
-    const al = allowedFor(model, rv);
+    const al = allowedS(s_);
     const ys = al.map(k => ({ name: `y${s_}_${k}`, coef: 1 }));
     al.forEach(k => binaries.push(`y${s_}_${k}`));
     add(`slot${s_}`, ys, G.GLP_FX, 1, 1);
   });
   // link: x_k >= sum of slots that picked k
   const link = {};
-  (clues.reveals || []).forEach((rv, s_) => allowedFor(model, rv).forEach(k => (link[k] = link[k] || []).push(`y${s_}_${k}`)));
+  (clues.reveals || []).forEach((rv, s_) => allowedS(s_).forEach(k => (link[k] = link[k] || []).push(`y${s_}_${k}`)));
+  // items not tied to a reveal must fit in the unrevealed space: per-shape capacity
+  for (const [w, h] of SHAPES) {
+    const sk = w + 'x' + h, capS = GEO.cap[sk];
+    const xs = items.filter(i => i.w === w && i.h === h).map(i => ({ name: X(i.k), coef: 1 }));
+    const ys = [];
+    (clues.reveals || []).forEach((rv, s_) => allowedS(s_).forEach(k => { if (items[k].w === w && items[k].h === h) ys.push({ name: `y${s_}_${k}`, coef: -1 }); }));
+    add(`cap${sk}`, [...xs, ...ys], G.GLP_UP, 0, capS);
+  }
   for (const k in link) add(`link${k}`, [{ name: X(k), coef: 1 }, ...link[k].map(n => ({ name: n, coef: -1 }))], G.GLP_LO, 0, 0);
   // chart rows
   groups.forEach((g, gi) => {
@@ -159,8 +197,9 @@ export function trivialInfeasible(lp, G) {
 function seedFrom(model, clues, vars) {
   const x = {}; for (const k in vars) if (k[0] === 'x' && vars[k] > 0.5) x[+k.slice(1)] = Math.round(vars[k]);
   const slots = (clues.reveals || []).map((rv, s_) => {
-    for (const k of allowedFor(model, rv)) if ((vars[`y${s_}_${k}`] || 0) > 0.5) return k;
-    return allowedFor(model, rv)[0];
+    const GEO = geometry(clues), al = allowedFor(model, rv, GEO.partialShapes[s_]);
+    for (const k of al) if ((vars[`y${s_}_${k}`] || 0) > 0.5) return k;
+    return al[0];
   });
   for (const k of slots) x[k] = (x[k] || 0) - 1;
   const free = []; for (const k in x) for (let j = 0; j < x[k]; j++) free.push(+k);
@@ -216,7 +255,11 @@ export function sample(model, clues, s, opts = {}) {
     if (one !== null) cons.push(new Constraint('one', gi, one));
   });
   const consByGroup = groups.map((_, gi) => cons.filter(c => c.gi === gi));
-  const slotsDef = (clues.reveals || []).map(rv => ({ allowed: allowedFor(model, rv), fixed: rv.item !== null && rv.item !== undefined }));
+  const GEO = geometry(clues);
+  const slotsDef = (clues.reveals || []).map((rv, s_) => ({ allowed: allowedFor(model, rv, GEO.partialShapes[s_]), fixed: rv.item !== null && rv.item !== undefined }));
+  const shapeIdx = items.map(i => SHAPES.findIndex(([w, h]) => w === i.w && h === i.h));
+  const capArr = SHAPES.map(([w, h]) => GEO.cap[w + 'x' + h]);
+  const shapeExcess = (free) => { const n = new Int32Array(SHAPES.length); for (const k of free) n[shapeIdx[k]]++; let e = 0; for (let j = 0; j < n.length; j++) e += Math.max(0, n[j] - capArr[j]); return e; };
   for (const sd of slotsDef) {
     if (sd.allowed.length === 0) return { error: 'A revealed item matches no catalog item (check its rarity, type and shape).' };
     let s_ = 0; sd.cum = sd.allowed.map(k => (s_ += items[k].p * 5)); // p is within-rarity; scale is irrelevant
@@ -285,7 +328,7 @@ export function sample(model, clues, s, opts = {}) {
         for (let r = 0; r < 5; r++) E += Math.max(0, L.rLo[r] - cnt[1 + r], cnt[1 + r] - L.rHi[r]);
         E += Math.max(0, L.nLo - cnt[0], cnt[0] - L.nHi);
       }
-      E += excess;
+      E += excess + shapeExcess(free);
       return E;
     };
     const exact = () => {
@@ -299,7 +342,7 @@ export function sample(model, clues, s, opts = {}) {
         if (c.kind === 'one' && c.b === 0) return false;
       }
       const T = til[0];
-      if (T < L.tMin || T > L.tMax || cnt[1] > L.zMax || (L.cap && val[0] > L.cap) || excess > 0) return false;
+      if (T < L.tMin || T > L.tMax || cnt[1] > L.zMax || (L.cap && val[0] > L.cap) || excess > 0 || shapeExcess(free) > 0) return false;
       if (L.rLo) { for (let r = 0; r < 5; r++) if (cnt[1 + r] < L.rLo[r] || cnt[1 + r] > L.rHi[r]) return false; if (cnt[0] < L.nLo || cnt[0] > L.nHi) return false; }
       return true;
     };
@@ -314,7 +357,7 @@ export function sample(model, clues, s, opts = {}) {
         if (c.kind === 'one' && c.b === 0) return false;
       }
       const T = til[0];
-      if (T < L.tMin || T > L.tMax || cnt[1] > L.zMax || (L.cap && val[0] > L.cap) || excess > 0) return false;
+      if (T < L.tMin || T > L.tMax || cnt[1] > L.zMax || (L.cap && val[0] > L.cap) || excess > 0 || shapeExcess(free) > 0) return false;
       if (L.rLo) { for (let r = 0; r < 5; r++) if (cnt[1 + r] < L.rLo[r] || cnt[1 + r] > L.rHi[r]) return false; if (cnt[0] < L.nLo || cnt[0] > L.nHi) return false; }
       return true;
     };
@@ -438,7 +481,7 @@ export function sample(model, clues, s, opts = {}) {
       if (Math.log(R()) < logA) E = E2; else undo();
       if (!burning && step % thin === 0) {
         if (E < bestE) bestE = E;
-        if (exact()) results.push(val[0]);
+        if (exact()) { results.push(val[0]); if (opts.breakdown) { const b = opts.breakdown; b.n = (b.n || 0) + 1; for (let gi = 0; gi < NG; gi++) { b.v = b.v || new Float64Array(NG); b.c = b.c || new Float64Array(NG); b.v[gi] += val[gi]; b.c[gi] += cnt[gi]; } b.slots = (b.slots || 0) + slots.reduce((a, sl) => a + items[sl.cur].v, 0); } }
         else if (nearOK()) near.push(val[0]);
       }
     }
