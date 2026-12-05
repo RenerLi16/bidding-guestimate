@@ -13,7 +13,7 @@ Only boards verified against the on-screen board value are used.
 
 Bias correction: show-off boards are weighted by exp(-beta * value), with beta chosen so their weighted
 average board value matches the average of your own boards (shrunk slightly toward the show-off average
-while you have few of your own). Your own boards get full weight. Re-run after adding boards.
+while you have fewer than 8 of your own). Your own boards get full weight. Re-run after adding boards.
 """
 import csv, json, math, os, sys
 from collections import Counter, defaultdict
@@ -61,7 +61,8 @@ def main():
     vs = [value(i) for i in bs.values()]; vm = [value(i) for i in bm.values()]
     beta = 0.0
     if target is None and vm:
-        K = 2                                         # show-off average counts like K of your boards while you have few
+        # with few boards of your own, lean a little on the show-off average; from 8 boards on, trust your own average
+        K = 2 if len(vm) < 8 else 0
         target = (sum(vm) + K * (sum(vs) / len(vs))) / (len(vm) + K)
     if target is not None:
         lo_b, hi_b = 0.0, 5e-6

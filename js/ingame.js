@@ -3,7 +3,7 @@
 //
 // What the game draws:  fill colour = rarity · solid border = exact outline · dashed single cell = partial reveal
 //                       light-grey glyph in the middle = type · no glyph = type unknown
-import { TYPE_ICONS } from './typeicons.js?v=202612050613';
+import { TYPE_ICONS } from './typeicons.js?v=202612050647';
 
 const COLS = 12, ROWS = 10, CELL = 100, NW = COLS * CELL, NH = ROWS * CELL;
 const SHAPES = [[1, 1], [2, 1], [1, 2], [2, 2], [3, 2], [2, 3], [3, 3], [4, 3], [3, 4]];
