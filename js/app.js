@@ -1,4 +1,5 @@
 import { DATA } from './data.js';
+import { STR } from './i18n.js';
 import { prepare, solveBounds, bidTable, allowedFor, prefixTiles, SHAPES, COLS, ROWS, DEFAULT_SETTINGS } from './engine.js';
 
 const model = prepare(DATA);
@@ -16,6 +17,14 @@ try {
   if (saved && saved.clues) state = { ...state, ...saved, settings: { ...DEFAULT_SETTINGS, ...saved.settings }, selected: null };
 } catch (e) { /* storage unavailable */ }
 const save = () => { try { localStorage.setItem('bg-state', JSON.stringify({ clues: state.clues, settings: state.settings })); } catch (e) { } };
+let lang = 'zh';
+try { lang = localStorage.getItem('bg-lang') || 'zh'; } catch (e) { }
+const T = () => STR[lang];
+function applyLang() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = T()[el.dataset.i18n]; });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = T()[el.dataset.i18nPh]; });
+}
 let nextId = 1 + Math.max(0, ...state.clues.reveals.map(r => r.id || 0));
 
 // ------------------------------------------------------------------ board
@@ -44,10 +53,10 @@ board.addEventListener('pointerup', e => {
   if (!drag) return;
   const { r0, c0, w, h } = rectOf(drag); preview.hidden = true; drag = null;
   const cells = []; for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) cells.push([r, c]);
-  if (cells.some(([r, c]) => occupiedBy(r, c))) { flash('That area overlaps an existing reveal.'); return; }
+  if (cells.some(([r, c]) => occupiedBy(r, c))) { flash(T().overlap); return; }
   if (w === 1 && h === 1) addReveal({ cells, w: null, h: null, partial: true });
   else if (isShape(w, h)) addReveal({ cells, w, h, partial: false });
-  else flash(`${w}×${h} isn't an item shape. Shapes: 1×1, 2×1, 1×2, 2×2, 3×2, 2×3, 3×3, 4×3, 3×4 (width×height).`);
+  else flash(T().badShape(w, h));
 });
 board.addEventListener('pointercancel', () => { drag = null; preview.hidden = true; });
 function rectOf(d) {
@@ -101,17 +110,17 @@ function renderProps() {
   if (!rv) { props.hidden = true; props.innerHTML = ''; return; }
   props.hidden = false;
   const it = rv.item !== null ? model.items[rv.item] : null;
-  const shapeTxt = rv.w ? `${rv.w}×${rv.h}` : 'unknown';
+  const L = T(), shapeTxt = rv.w ? `${rv.w}×${rv.h}` : L.unknown;
   props.innerHTML = `
-    <h3>${rv.partial ? 'Partial reveal' : 'Revealed outline'} · row ${rv.cells[0][0] + 1}, col ${rv.cells[0][1] + 1} · shape ${shapeTxt}</h3>
-    <div class="row"><span class="lbl">Rarity</span>${['?', ...RNAMES].map((n, i) => `<button class="chip ${i ? 'r-' + n : ''} ${((i ? i - 1 : null) === (it ? it.r : rv.rarity)) ? 'on' : ''}" data-k="rarity" data-v="${i ? i - 1 : ''}">${n}</button>`).join('')}</div>
-    <div class="row"><span class="lbl">Type</span>${['?', ...TYPES].map((n, i) => `<button class="chip ${((i ? i - 1 : null) === (it ? it.t : rv.type)) ? 'on' : ''}" data-k="type" data-v="${i ? i - 1 : ''}">${n}</button>`).join('')}</div>
-    ${rv.partial ? `<div class="row"><span class="lbl">Shape</span>${['?', ...SHAPES.map(([a, b]) => `${a}×${b}`)].map((n, i) => `<button class="chip ${(i === 0 ? !rv.w : (rv.w === SHAPES[i - 1][0] && rv.h === SHAPES[i - 1][1])) ? 'on' : ''}" data-k="shape" data-v="${i ? i - 1 : ''}">${n}</button>`).join('')}</div>` : ''}
-    <div class="row"><span class="lbl">Item</span><span>${it ? `<b>${it.id}</b> · ${fmt(it.v)} · ${TYPES[it.t]} · ${it.w}×${it.h}` : 'not identified — pick it below if fully revealed'}</span>${it ? '<button data-k="clearitem">Clear item</button>' : ''}</div>
+    <h3>${rv.partial ? L.partial : L.outline} · ${L.pos(rv.cells[0][0] + 1, rv.cells[0][1] + 1)} · ${L.shape} ${shapeTxt}</h3>
+    <div class="row"><span class="lbl">${L.rarity}</span>${['?', ...RNAMES].map((n, i) => `<button class="chip ${i ? 'r-' + n : ''} ${((i ? i - 1 : null) === (it ? it.r : rv.rarity)) ? 'on' : ''}" data-k="rarity" data-v="${i ? i - 1 : ''}">${n}</button>`).join('')}</div>
+    <div class="row"><span class="lbl">${L.type}</span>${['?', ...TYPES].map((n, i) => `<button class="chip ${((i ? i - 1 : null) === (it ? it.t : rv.type)) ? 'on' : ''}" data-k="type" data-v="${i ? i - 1 : ''}">${n}</button>`).join('')}</div>
+    ${rv.partial ? `<div class="row"><span class="lbl">${L.shape}</span>${['?', ...SHAPES.map(([a, b]) => `${a}×${b}`)].map((n, i) => `<button class="chip ${(i === 0 ? !rv.w : (rv.w === SHAPES[i - 1][0] && rv.h === SHAPES[i - 1][1])) ? 'on' : ''}" data-k="shape" data-v="${i ? i - 1 : ''}">${n}</button>`).join('')}</div>` : ''}
+    <div class="row"><span class="lbl">${L.item}</span><span>${it ? `<b>${it.id}</b> · ${fmt(it.v)} · ${TYPES[it.t]} · ${it.w}×${it.h}` : L.notIdentified}</span>${it ? `<button data-k="clearitem">${L.clearItem}</button>` : ''}</div>
     <div class="picker" id="picker"></div>
-    <div class="props-foot"><button class="danger" data-k="delete">Delete reveal</button><button data-k="close">Done</button></div>`;
+    <div class="props-foot"><button class="danger" data-k="delete">${L.del}</button><button data-k="close">${L.done}</button></div>`;
   const cand = allowedFor(model, { ...rv, item: null }).map(k => model.items[k]).sort((a, b) => b.v - a.v);
-  $('picker').innerHTML = cand.length ? cand.map(c => `<div class="pick ${rv.item === c.k ? 'on' : ''}" data-item="${c.k}" title="${c.id} ${TYPES[c.t]}"><img loading="lazy" src="img/icons/${c.id}.png" alt="${c.id}">${fmt(c.v)}</div>`).join('') : '<div class="chart-foot">No catalog item fits this rarity, type and shape.</div>';
+  $('picker').innerHTML = cand.length ? cand.map(c => `<div class="pick ${rv.item === c.k ? 'on' : ''}" data-item="${c.k}" title="${c.id} ${TYPES[c.t]}"><img loading="lazy" src="img/icons/${c.id}.png" alt="${c.id}">${fmt(c.v)}</div>`).join('') : `<div class="chart-foot">${L.noFit}</div>`;
 }
 props.addEventListener('click', e => {
   const rv = state.clues.reveals.find(x => x.id === state.selected); if (!rv) return;
@@ -139,17 +148,15 @@ document.addEventListener('keydown', e => {
 });
 
 // ------------------------------------------------------------------ chart
-const COLS_DEF = [
-  ['count', '总件数', 'items'], ['total', '总价值', 'total value'], ['avg', '平均单价', 'average'],
-  ['tiles', '总占格数', 'tiles'], ['max', '最高单价', 'priciest item'], ['one', '某件单价', 'one item is'],
-];
+const FIELDS = ['count', 'total', 'avg', 'tiles', 'max', 'one'];
 function buildChart() {
   const t = $('chart');
-  const head = `<tr><th></th>${COLS_DEF.map(([, zh, en]) => `<th>${zh}<small>${en}</small></th>`).join('')}</tr>`;
-  const line = (key, name, color) => `<tr><td class="name" style="border-left-color:${color}">${name}</td>${COLS_DEF.map(([f]) => `<td><input data-row="${key}" data-f="${f}" inputmode="numeric" autocomplete="off"></td>`).join('')}</tr>`;
-  t.innerHTML = head + line('all', '全部 all', 'var(--accent)') +
-    `<tr class="sep"><td colspan="7">稀有度 rarity</td></tr>` + RNAMES.map((n, i) => line('R' + i, n, `var(--${n})`)).join('') +
-    `<tr class="sep"><td colspan="7">类型 type</td></tr>` + TYPES.map((n, i) => line('T' + i, n, 'var(--U)')).join('');
+  const L = T();
+  const head = `<tr><th></th>${L.cols.map(([zh, en]) => `<th>${zh}${en ? `<small>${en}</small>` : ''}</th>`).join('')}</tr>`;
+  const line = (key, name, color) => `<tr><td class="name" style="border-left-color:${color}">${name}</td>${FIELDS.map(f => `<td><input data-row="${key}" data-f="${f}" inputmode="numeric" autocomplete="off"></td>`).join('')}</tr>`;
+  t.innerHTML = head + line('all', L.rowAll, 'var(--accent)') +
+    `<tr class="sep"><td colspan="7">${L.rowR}</td></tr>` + RNAMES.map((n, i) => line('R' + i, n, `var(--${n})`)).join('') +
+    `<tr class="sep"><td colspan="7">${L.rowT}</td></tr>` + TYPES.map((n, i) => line('T' + i, n, 'var(--U)')).join('');
   t.querySelectorAll('input').forEach(inp => {
     const v = rowRef(inp.dataset.row)[inp.dataset.f];
     inp.value = v === null ? '' : v.toLocaleString('en-US');
@@ -192,7 +199,7 @@ dlg.addEventListener('close', () => {
   state.settings = s; changed();
 });
 $('btn-reset').onclick = () => {
-  if (!confirm('Clear all clues and reveals for a new game?')) return;
+  if (!confirm(T().confirmNew)) return;
   state.clues = freshClues(); state.selected = null; buildChart(); changed();
 };
 
@@ -204,14 +211,14 @@ let timer = null;
 function changed(rerenderChart = false) {
   save(); renderBoard(); renderProps();
   if (rerenderChart) buildChart();
-  $('avg-note').textContent = state.settings.avgMeans === 'tile' ? '平均单价 = value per tile (change in Settings).' : '平均单价 = value per item (change in Settings).';
+  $('avg-note').textContent = state.settings.avgMeans === 'tile' ? T().avgTile : T().avgItem;
   clearTimeout(timer); timer = setTimeout(compute, 250);
 }
 async function compute() {
   const id = ++reqId;
   const clues = JSON.parse(JSON.stringify({ chart: state.clues.chart, reveals: state.clues.reveals }));
   const settings = { ...state.settings };
-  setStatus('Calculating…');
+  setStatus(T().calculating);
   const postP = new Promise(res => {
     const h = e => { if (e.data.id === id) { worker.removeEventListener('message', h); res(e.data); } };
     worker.addEventListener('message', h); worker.postMessage({ id, clues, settings });
@@ -228,26 +235,27 @@ function renderResults() {
   const res = post && post.ok ? post.res : null;
   if (bounds && bounds.infeasible) {
     ['r-min', 'r-mean', 'r-max'].forEach(i => $(i).textContent = '—'); $('r-range').textContent = '';
-    setStatus('These clues contradict each other (no board fits all of them). Check the last thing you entered.', 'err');
+    setStatus(T().contradict, 'err');
     $('bid-head').textContent = '—'; $('bids').innerHTML = ''; return;
   }
-  if (!post) setStatus('Calculating…');
+  const L = T();
+  if (!post) setStatus(L.calculating);
   $('r-min').textContent = bounds && !bounds.error ? fmt(bounds.min) : '—';
   $('r-max').textContent = bounds && !bounds.error ? fmt(bounds.max) : '—';
-  $('r-min-note').textContent = bounds && bounds.minExact === false ? 'safe bound (not exact)' : '';
+  $('r-min-note').textContent = bounds && bounds.minExact === false ? L.safeBound : '';
   const atCap = state.settings.valueCap && bounds && bounds.max >= state.settings.valueCap;
   if (atCap) $('r-max').textContent = fmt(state.settings.valueCap);
-  $('r-max-note').textContent = atCap ? 'the value cap' : (bounds && bounds.maxExact === false ? 'safe bound (not exact)' : '');
+  $('r-max-note').textContent = atCap ? L.atCap : (bounds && bounds.maxExact === false ? L.safeBound : '');
   if (!post) return;
   if (!res || !res.n) {
     $('r-mean').textContent = '—'; $('r-range').textContent = '';
-    setStatus(res && res.error ? res.error : (post && !post.ok ? 'Error: ' + post.error : 'Could not find boards matching every clue. Check the clues, or the limits in Settings.'), 'warn');
+    setStatus(res && res.error ? L.noCatalog : (post && !post.ok ? L.error(post.error) : L.noMatch), 'warn');
     $('bid-head').textContent = '—'; $('bids').innerHTML = ''; return;
   }
   $('r-mean').textContent = fmt(res.mean);
-  $('r-range').textContent = `likely ${fmt(res.p05)} – ${fmt(res.p95)}`;
-  const q = res.quality === 'exact' ? '' : res.quality === 'approx' ? ' · approximate (few boards matched the value clues exactly)' : ' · rough (very few matching boards)';
-  setStatus(`${res.n.toLocaleString()} matching boards sampled in ${post.ms} ms${q}${!bounds ? ' · working out lowest/highest…' : bounds.error ? ' · bounds unavailable' : ''}`, res.quality === 'exact' ? '' : 'warn');
+  $('r-range').textContent = L.likely(fmt(res.p05), fmt(res.p95));
+  const q = res.quality === 'exact' ? '' : res.quality === 'approx' ? L.approx : L.rough;
+  setStatus(L.sampled(res.n.toLocaleString(), post.ms) + q + (!bounds ? L.boundsPending : bounds.error ? L.boundsNA : ''), res.quality === 'exact' ? '' : 'warn');
   renderBids(res, bounds);
 }
 function renderBids(res, bounds) {
@@ -255,13 +263,21 @@ function renderBids(res, bounds) {
   const bt = bidTable(res.samples, s, bounds && bounds.min, bounds && bounds.max);
   const lo = res.p05 - 2 * s.bidStep, hi = res.p95 + s.bidStep;
   const rows = bt.rows.filter(r => r.price >= lo && r.price <= hi);
-  $('bid-head').innerHTML = bt.maxBid ? `Stay in up to <b>${fmt(bt.maxBid)}</b>` : `Don't bid above the opening ${fmt(s.startBid)}`;
-  $('bids').innerHTML = `<tr><th>Price</th><th>If you win</th><th>Chance it's profitable</th><th>If outbid here</th></tr>` +
+  const L = T();
+  $('bid-head').innerHTML = bt.maxBid ? L.stayIn(fmt(bt.maxBid)) : L.dontBid(fmt(s.startBid));
+  $('bids').innerHTML = `<tr>${L.bidCols.map(c => `<th>${c}</th>`).join('')}</tr>` +
     rows.map(r => `<tr class="${r.price === bt.maxBid ? 'max' : ''}"><td>${fmt(r.price)}</td><td class="${r.profit >= 0 ? 'pos' : 'neg'}">${r.profit >= 0 ? '+' : ''}${fmt(r.profit)}</td><td>${Math.round(r.chanceProfit * 100)}%</td><td>+${fmt(r.payoutIfOutbid)}</td></tr>`).join('');
-  $('bid-note').textContent = `"If you win" is the expected board value minus the price. "If outbid here" is your expected ${Math.round(s.loserShare * 100)}% share when someone else wins at that price and overpays. Staying in is worth it while the first is at least the second.`;
+  $('bid-note').textContent = L.bidNote(Math.round(s.loserShare * 100));
 }
 let flashT = null;
 function flash(t) { setStatus(t, 'warn'); clearTimeout(flashT); flashT = setTimeout(() => renderResults(), 3500); }
 
+$('btn-lang').onclick = () => {
+  lang = lang === 'zh' ? 'en' : 'zh';
+  try { localStorage.setItem('bg-lang', lang); } catch (e) { }
+  applyLang(); buildChart(); renderProps(); renderResults();
+  $('avg-note').textContent = state.settings.avgMeans === 'tile' ? T().avgTile : T().avgItem;
+};
+applyLang();
 buildChart();
 changed();

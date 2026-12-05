@@ -1,33 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bidding Guestimate</title>
+  <title>盲盒估值助手 · Bidding Guestimate</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Bidding Guestimate <span class="sub">盲盒估值</span></div>
+    <div class="brand"><span data-i18n="brand"></span> <span class="sub" data-i18n="brandSub"></span></div>
     <div class="actions">
-      <button id="btn-settings" class="ghost">Settings</button>
-      <button id="btn-reset" class="danger">New game</button>
+      <button id="btn-lang" class="ghost" data-i18n="langBtn"></button>
+      <button id="btn-settings" class="ghost" data-i18n="settings"></button>
+      <button id="btn-reset" class="danger" data-i18n="newGame"></button>
     </div>
   </header>
 
   <main class="layout">
     <section class="left">
       <div class="results" id="results">
-        <div class="stat"><div class="label">Lowest possible</div><div class="value" id="r-min">—</div><div class="note" id="r-min-note"></div></div>
-        <div class="stat main"><div class="label">Expected</div><div class="value" id="r-mean">—</div><div class="note" id="r-range"></div></div>
-        <div class="stat"><div class="label">Highest possible</div><div class="value" id="r-max">—</div><div class="note" id="r-max-note"></div></div>
+        <div class="stat"><div class="label" data-i18n="min"></div><div class="value" id="r-min">—</div><div class="note" id="r-min-note"></div></div>
+        <div class="stat main"><div class="label" data-i18n="mean"></div><div class="value" id="r-mean">—</div><div class="note" id="r-range"></div></div>
+        <div class="stat"><div class="label" data-i18n="max"></div><div class="value" id="r-max">—</div><div class="note" id="r-max-note"></div></div>
       </div>
       <div class="status" id="status"></div>
 
       <div class="board-wrap">
         <div class="board" id="board"></div>
-        <div class="hint">Drag to outline a revealed item · click one tile for a partial reveal · click a reveal to edit it</div>
+        <div class="hint" data-i18n="hint"></div>
       </div>
 
       <div class="props" id="props" hidden></div>
@@ -35,15 +36,15 @@
 
     <section class="right">
       <div class="panel">
-        <div class="panel-title">表格 · Clues</div>
+        <div class="panel-title" data-i18n="chartTitle"></div>
         <div class="table-scroll">
           <table class="chart" id="chart"></table>
         </div>
-        <div class="chart-foot">Leave a box empty if you don't know it. <span id="avg-note"></span></div>
+        <div class="chart-foot"><span data-i18n="chartFoot"></span> <span id="avg-note"></span></div>
       </div>
 
       <div class="panel">
-        <div class="panel-title">Bidding <span class="sub">open auction</span></div>
+        <div class="panel-title"><span data-i18n="bidTitle"></span> <span class="sub" data-i18n="bidSub"></span></div>
         <div class="bid-head" id="bid-head">—</div>
         <div class="table-scroll"><table class="bids" id="bids"></table></div>
         <div class="chart-foot" id="bid-note"></div>
@@ -53,22 +54,22 @@
 
   <dialog id="settings">
     <form method="dialog" class="settings-form">
-      <h2>Settings</h2>
-      <label>平均单价 means
-        <select name="avgMeans"><option value="item">value per item (总价值 ÷ 总件数)</option><option value="tile">value per tile (总价值 ÷ 总占格数)</option></select>
+      <h2 data-i18n="sTitle"></h2>
+      <label><span data-i18n="sAvg"></span>
+        <select name="avgMeans"><option value="item" data-i18n="sAvgItem"></option><option value="tile" data-i18n="sAvgTile"></option></select>
       </label>
-      <label>Board value cap <input name="valueCap" inputmode="numeric" placeholder="none"></label>
-      <label>Most Z items on a board <input name="zMax" inputmode="numeric"></label>
-      <label>Tiles used, minimum <input name="tileMin" inputmode="numeric"></label>
-      <label>Tiles used, maximum <input name="tileMax" inputmode="numeric"></label>
-      <label class="check"><input type="checkbox" name="useLimits"> Keep item counts within what real boards showed</label>
-      <label>Most copies of one item <input name="maxCopies" inputmode="numeric"></label>
-      <label class="check"><input type="checkbox" name="useValuePrior"> Use the board-value distribution from recorded boards</label>
-      <h3>Auction</h3>
-      <label>Opening bid <input name="startBid" inputmode="numeric"></label>
-      <label>Bid step <input name="bidStep" inputmode="numeric"></label>
-      <label>Losers' share of the winner's loss <input name="loserShare" inputmode="decimal"></label>
-      <div class="dlg-actions"><button value="default" class="ghost" id="btn-defaults">Restore defaults</button><button value="ok">Done</button></div>
+      <label><span data-i18n="sCap"></span> <input name="valueCap" inputmode="numeric" data-i18n-ph="sCapPh"></label>
+      <label><span data-i18n="sZ"></span> <input name="zMax" inputmode="numeric"></label>
+      <label><span data-i18n="sTmin"></span> <input name="tileMin" inputmode="numeric"></label>
+      <label><span data-i18n="sTmax"></span> <input name="tileMax" inputmode="numeric"></label>
+      <label class="check"><input type="checkbox" name="useLimits"> <span data-i18n="sLimits"></span></label>
+      <label><span data-i18n="sCopies"></span> <input name="maxCopies" inputmode="numeric"></label>
+      <label class="check"><input type="checkbox" name="useValuePrior"> <span data-i18n="sVP"></span></label>
+      <h3 data-i18n="sAuction"></h3>
+      <label><span data-i18n="sStart"></span> <input name="startBid" inputmode="numeric"></label>
+      <label><span data-i18n="sStep"></span> <input name="bidStep" inputmode="numeric"></label>
+      <label><span data-i18n="sShare"></span> <input name="loserShare" inputmode="decimal"></label>
+      <div class="dlg-actions"><button value="default" class="ghost" data-i18n="sDefaults"></button><button value="ok" data-i18n="sDone"></button></div>
     </form>
   </dialog>
 
