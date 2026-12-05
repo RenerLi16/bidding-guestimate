@@ -76,3 +76,8 @@ The reader (`js/ingame.js`, runs entirely in the browser) finds the 12×10 board
 fill colour → rarity, solid vs dashed border → full outline vs partial (one cell), centre icon → type (`js/typeicons.js` templates).
 Reveals whose type icon is uncertain get a yellow dashed outline — check those. Rebuild templates with `ingame/icons.py`.
 Not handled yet: reveals that show the item picture, grey shape-only reveals, photos of a screen taken at an angle.
+
+## Publishing an update
+
+Run `python3 tools/bump_version.py` before you commit. It stamps a new version on every link between the site's files,
+so visitors' browsers load the new JavaScript and CSS right away instead of mixing cached old files with new ones.

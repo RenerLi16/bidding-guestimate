@@ -1,6 +1,6 @@
 // Runs the sampler off the main thread so the page stays responsive while you type.
-import { DATA } from './data.js';
-import { prepare, sample } from './engine.js';
+import { DATA } from './data.js?v=202612050613';
+import { prepare, sample } from './engine.js?v=202612050613';
 
 const model = prepare(DATA);
 self.onmessage = (e) => {
