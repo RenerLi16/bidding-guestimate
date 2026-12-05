@@ -35,13 +35,24 @@ Push this folder to the repo. In GitHub, go to Settings → Pages → Build and 
 
 `js/data.js` holds the catalog and the statistics learned from recorded boards: how often each item appears, how many items of each rarity a board has, tiles used, and board values.
 
-After recording more boards with the recognizer, rebuild it:
+Boards come in two kinds:
+
+- **Show-off boards** (`results_all`), collected from posts and comments. These lean toward high values.
+- **Your own boards** (`my_games` → `results_my`), screenshot after every game you play, good or bad. These are unbiased.
+
+To add your games: put the end-of-game screenshots in `AI/random/my_games`, then run from `AI/random/recognizer`:
 
 ```
-python3 tools/update_data.py ../path/to/recognizer/data/catalog.json ../path/to/results_dir [more results dirs]
+python3 recognize.py ../my_games --out ../results_my
 ```
 
-Only boards whose item sum matched the on-screen board value are used. The first 65 boards came from show-off posts, so the expected value leans high. Adding your own boards, kept regardless of how good they are, fixes this.
+Then rebuild the data from this repo folder:
+
+```
+python3 tools/update_data.py ../../AI/random/recognizer/data/catalog.json --showoff ../../AI/random/results_all --mine ../../AI/random/results_my
+```
+
+**Bias correction.** Show-off boards are down-weighted by value, using a weight of exp(−β·value). β is chosen so their weighted average matches the average of your own boards. While you have only a few of your own, that target is pulled partway toward the show-off average, so one unusual game can't swing it. The correction strengthens automatically as you add games, and the script prints the β it chose and the corrected average.
 
 ## How it works
 
