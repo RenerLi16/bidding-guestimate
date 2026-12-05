@@ -101,3 +101,10 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .board-wrap.drop { outline: 3px dashed var(--accent); outline-offset: 4px; }
 .shot-msg { margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; background: rgba(255,255,255,.05); }
 .shot-msg.ok { color: #8fd19e; } .shot-msg.warn { color: #f0c040; } .shot-msg.err { color: #ff8a80; }
+.dropzone { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; padding: 14px 16px; border: 2px dashed var(--line); border-radius: 12px;
+  background: var(--panel); cursor: pointer; max-width: calc(12 * var(--cell) + 26px); transition: border-color .15s, background .15s; }
+.dropzone:hover, .dropzone:focus-visible, .dropzone.over { border-color: var(--accent); background: rgba(240, 192, 64, .07); outline: none; }
+.dz-icon { font-size: 26px; line-height: 1; color: var(--accent); }
+.dz-text { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.dz-text span { color: var(--muted); font-size: 12px; }
+.dropzone button { white-space: nowrap; background: var(--accent); color: #15161a; border-color: var(--accent); font-weight: 600; padding: 8px 16px; }

@@ -310,6 +310,12 @@ async function importShot(blob) {
   } catch (err) { console.error(err); say(T().shotFail(err.message || err), 'err'); }
 }
 $('btn-shot').onclick = () => $('shot-file').click();
+const dz = $('dropzone');
+dz.onclick = () => $('shot-file').click();
+dz.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('shot-file').click(); } };
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('over'); const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if (f) importShot(f); });
 $('shot-file').onchange = e => { importShot(e.target.files[0]); e.target.value = ''; };
 document.addEventListener('paste', e => {
   if (e.target.matches && e.target.matches('input')) return;
