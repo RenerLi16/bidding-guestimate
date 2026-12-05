@@ -34,7 +34,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .status.err { color: #ff7b72; }
 
 .board-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; width: max-content; max-width: 100%; }
-.board { position: relative; display: grid; grid-template-columns: repeat(12, var(--cell)); grid-template-rows: repeat(10, var(--cell)); gap: 0; user-select: none; touch-action: none; }
+.board { position: relative; display: grid; width: calc(12 * var(--cell)); grid-template-columns: repeat(12, var(--cell)); grid-template-rows: repeat(10, var(--cell)); gap: 0; user-select: none; touch-action: none; }
 .cell { border: 1px solid #2c2f38; background: #18191d; border-radius: 4px; margin: 1px; }
 .cell.prefix { background: #1c1e23; }
 .hint { color: var(--muted); font-size: 12px; margin-top: 8px; max-width: calc(12 * var(--cell)); }
@@ -99,7 +99,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 
 .rv.unsure { outline: 3px dashed #f0c040; outline-offset: -6px; }
 .board-wrap.drop { outline: 3px dashed var(--accent); outline-offset: 4px; }
-.shot-msg { margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; background: rgba(255,255,255,.05); }
+.shot-msg { max-width: calc(12 * var(--cell)); box-sizing: border-box; margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; background: rgba(255,255,255,.05); }
 .shot-msg.ok { color: #8fd19e; } .shot-msg.warn { color: #f0c040; } .shot-msg.err { color: #ff8a80; }
 .dropzone { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; padding: 14px 16px; border: 2px dashed var(--line); border-radius: 12px;
   background: var(--panel); cursor: pointer; max-width: calc(12 * var(--cell) + 26px); transition: border-color .15s, background .15s; }

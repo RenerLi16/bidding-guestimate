@@ -3,9 +3,12 @@
 //
 // What the game draws:  fill colour = rarity · solid border = exact outline · dashed single cell = partial reveal
 //                       light-grey glyph in the middle = type · no glyph = type unknown
-import { TYPE_ICONS } from './typeicons.js?v=202612050647';
+import { boardPlanes, tilesFrom, looksLikeArt, identify, catalogFeature } from './itemart.js?v=202612050725';
+import { TYPE_ICONS } from './typeicons.js?v=202612050725';
 
 const COLS = 12, ROWS = 10, CELL = 100, NW = COLS * CELL, NH = ROWS * CELL;
+const GAP_LINE = 0.85;     // share of a boundary that must show a dividing line for it to count as a gap between items
+const MAYBE_ACCEPT = 0.6;  // match score needed to call an icon-less reveal an item picture
 const SHAPES = [[1, 1], [2, 1], [1, 2], [2, 2], [3, 2], [2, 3], [3, 3], [4, 3], [3, 4]];
 
 // OpenCV-style HSV: H 0..180, S 0..255, V 0..255
@@ -108,6 +111,44 @@ function refineGrid(img, b) {
   return { x0, y0: by[1], c };
 }
 
+// A group of filled cells that is not one valid item shape: split it into valid shapes, cutting where the
+// dividing lines are strongest (exact minimum-cost tiling; cost = lines merged over + missing lines cut through).
+function retile(cells, frV, frH) {
+  if (cells.length > 30) return null;
+  const idx = new Map(cells.map(([r, c], k) => [r * COLS + c, k]));
+  const has = (r, c) => idx.has(r * COLS + c);
+  const rects = cells.map(() => []);
+  cells.forEach(([r, c], k) => {
+    for (const [w, h] of SHAPES) {
+      let ok = true, mask = 0, cost = 0;
+      for (let y = r; y < r + h && ok; y++) for (let x = c; x < c + w; x++) { if (!has(y, x)) { ok = false; break; } mask |= 1 << idx.get(y * COLS + x); }
+      if (!ok) continue;
+      for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) {
+        if (x < c + w - 1) cost += frV[y][x]; else if (has(y, x + 1)) cost += (1 - frV[y][x]) / 2;
+        if (y < r + h - 1) cost += frH[y][x]; else if (has(y + 1, x)) cost += (1 - frH[y][x]) / 2;
+        if (x === c && has(y, x - 1)) cost += (1 - frV[y][x - 1]) / 2;
+        if (y === r && has(y - 1, x)) cost += (1 - frH[y - 1][x]) / 2;
+      }
+      rects[k].push({ mask, cost, r0: r, c0: c, w, h });
+    }
+  });
+  const full = cells.length === 31 ? 0x7fffffff : (1 << cells.length) - 1, memo = new Map();
+  const solve = cov => {
+    if (cov === full) return [0, []];
+    if (memo.has(cov)) return memo.get(cov);
+    let k = 0; while ((cov >> k) & 1) k++;
+    let best = [Infinity, null];
+    for (const rc of rects[k]) {
+      if (cov & rc.mask) continue;
+      const [sc, lst] = solve(cov | rc.mask);
+      if (lst && rc.cost + sc < best[0]) best = [rc.cost + sc, [rc, ...lst]];
+    }
+    memo.set(cov, best); return best;
+  };
+  const res = solve(0)[1];
+  return res && res.map(({ r0, c0, w, h }) => ({ r0, c0, w, h }));
+}
+
 // ---------------------------------------------------------------- 2. read the normalized board
 function median(arr) { if (!arr.length) return NaN; const a = Float32Array.from(arr).sort(); return a[a.length >> 1]; }
 function hueRarity(h) { return (h < 12 || h > 170) ? 0 : h < 40 ? 1 : h < 96 ? 4 : h < 126 ? 3 : 2; }   // Z S C B A -> indices of 'ZSABC'
@@ -155,8 +196,35 @@ function classifyType(feat) {
   return { type: order[0][1], dist: order[0][0], margin: order[1][0] - order[0][0] };
 }
 
-export function readReveals(img) {
-  const b = findBoard(img);
+// Inner part of a reveal (away from its outline): an item picture has dark outlines and colours unlike the fill;
+// a type icon is a flat light-grey glyph on the fill colour.
+// rarity of a reveal from the background colour along its edge (a picture can cover most of the middle)
+function edgeRarity(P, pt) {
+  const X0 = pt.c0 * CELL + 4, Y0 = pt.r0 * CELL + 4, X1 = (pt.c0 + pt.w) * CELL - 4, Y1 = (pt.r0 + pt.h) * CELL - 4, k = 8, cnt = [0, 0, 0, 0, 0];
+  for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
+    if (y >= Y0 + k && y < Y1 - k && x >= X0 + k && x < X1 - k) continue;
+    const p = y * NW + x; if (P.S[p] > 50 && P.V[p] > 60) cnt[hueRarity(P.H[p])]++;
+  }
+  return cnt.indexOf(Math.max(...cnt));
+}
+function artStats(P, pt, fillHue, fillV) {
+  const X0 = pt.c0 * CELL, Y0 = pt.r0 * CELL, W = pt.w * CELL, H = pt.h * CELL, m = 14;
+  let n = 0, dark = 0, off = 0, mixed = 0;
+  for (let y = Y0 + m; y < Y0 + H - m; y++) for (let x = X0 + m; x < X0 + W - m; x++) {
+    const p = y * NW + x, s = P.S[p], v = P.V[p]; n++;
+    let d = Math.abs(P.H[p] - fillHue); d = Math.min(d, 180 - d);
+    if (v < Math.min(70, 0.5 * fillV)) dark++;
+    else if (s > 70 && d > 15) off++;
+    // neither the fill colour nor the near-white of a type icon (pale pictures)
+    else if (!(s > 70 && d <= 15 && Math.abs(v - fillV) < 45) && !(s < 60 && v > 190)) mixed++;
+  }
+  const st = { dark: dark / n, off: off / n, mixed: mixed / n };
+  st.art = st.dark + st.off > 0.02;
+  return st;
+}
+
+export function readReveals(img, opts = {}) {
+  const b = opts.box || findBoard(img);
   if (!b) return { error: 'board' };
   const gr = refineGrid(img, b);
   if (!gr) return { error: 'board' };
@@ -171,28 +239,48 @@ export function readReveals(img) {
     occ[j].push(sat / n > 0.25 || median(vs) > 75);
   } }
   // is there a dark gap on the boundary? (none inside one reveal)
-  const sameItem = (vertical, a, bb) => {
-    const mins = [];
-    for (let t = bb + 20; t < bb + 80; t++) { let m = 255; for (let u = a - 12; u <= a + 12; u++) { const v = vertical ? P.V[at(u, t)] : P.V[at(t, u)]; if (v < m) m = v; } mins.push(m); }
-    return median(mins) > 60;
+  // a boundary between two items is a dark line along (nearly) its whole length; inside one item there is none
+  // (an item picture's own dark outlines only cross the boundary here and there)
+  const lineFrac = (vertical, a, bb, half) => {
+    let dark = 0, n = 0;
+    const V = (u, t) => vertical ? P.V[at(u, t)] : P.V[at(t, u)];
+    for (let t = bb + 15; t < bb + 85; t++) {
+      let m = 255; for (let u = a - half; u <= a + half; u++) { const v = V(u, t); if (v < m) m = v; }
+      // either properly dark, or (blurry/compressed screenshots) clearly darker than the item on both sides
+      const left = (V(a - half - 6, t) + V(a - half - 7, t) + V(a - half - 8, t)) / 3, right = (V(a + half + 6, t) + V(a + half + 7, t) + V(a + half + 8, t)) / 3;
+      n++; if (m < 60 || m < Math.min(left, right) - 25) dark++;
+    }
+    return dark / n;
   };
+  const gapScore = (vertical, a, bb) => {
+    const fr = lineFrac(vertical, a, bb, 4);
+    if (globalThis.GAP_DEBUG) globalThis.GAP_DEBUG.push({ vertical, a, bb, fr, wide: lineFrac(vertical, a, bb, 12) });
+    return fr;
+  };
+  // how strongly each boundary between two filled cells looks like a gap (0..1)
+  const frV = [], frH = [];
+  for (let j = 0; j < ROWS; j++) { frV.push([]); frH.push([]); for (let i = 0; i < COLS; i++) {
+    frV[j].push(i < COLS - 1 && occ[j][i] && occ[j][i + 1] ? gapScore(true, (i + 1) * CELL, j * CELL) : 1);
+    frH[j].push(j < ROWS - 1 && occ[j][i] && occ[j + 1][i] ? gapScore(false, (j + 1) * CELL, i * CELL) : 1);
+  } }
   const par = Array.from({ length: ROWS * COLS }, (_, i) => i);
   const f = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
   for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
     if (!occ[j][i]) continue;
-    if (i < COLS - 1 && occ[j][i + 1] && sameItem(true, (i + 1) * CELL, j * CELL)) par[f(j * COLS + i)] = f(j * COLS + i + 1);
-    if (j < ROWS - 1 && occ[j + 1][i] && sameItem(false, (j + 1) * CELL, i * CELL)) par[f(j * COLS + i)] = f((j + 1) * COLS + i);
+    if (i < COLS - 1 && occ[j][i + 1] && frV[j][i] < GAP_LINE) par[f(j * COLS + i)] = f(j * COLS + i + 1);
+    if (j < ROWS - 1 && occ[j + 1][i] && frH[j][i] < GAP_LINE) par[f(j * COLS + i)] = f((j + 1) * COLS + i);
   }
   const groups = new Map();
   for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) if (occ[j][i]) { const r = f(j * COLS + i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push([j, i]); }
 
   const reveals = [], warnings = [];
+  let bp = null;                                  // lower-resolution copies of the board, made only if needed
   for (const cells0 of groups.values()) {
     const rs = cells0.map(c => c[0]), cs = cells0.map(c => c[1]);
     const r0 = Math.min(...rs), c0 = Math.min(...cs), w = Math.max(...cs) - c0 + 1, h = Math.max(...rs) - r0 + 1;
     const rect = cells0.length === w * h && SHAPES.some(([a, bb]) => a === w && bb === h);
-    const parts = rect ? [{ r0, c0, w, h }] : cells0.map(([r, c]) => ({ r0: r, c0: c, w: 1, h: 1, forcedPartial: true }));
-    if (!rect) warnings.push(`r${r0 + 1}c${c0 + 1}`);
+    let parts = rect ? [{ r0, c0, w, h }] : retile(cells0, frV, frH);
+    if (!parts) { parts = cells0.map(([r, c]) => ({ r0: r, c0: c, w: 1, h: 1, forcedPartial: true })); warnings.push(`r${r0 + 1}c${c0 + 1}`); }
     for (const pt of parts) {
       const X0 = pt.c0 * CELL, Y0 = pt.r0 * CELL, X1 = (pt.c0 + pt.w) * CELL, Y1 = (pt.r0 + pt.h) * CELL;
       // fill colour
@@ -212,12 +300,53 @@ export function readReveals(img) {
       let type = null, unsure = false;
       if (g.feat && g.frac > 0.06) { const ct = classifyType(g.feat); if (ct.dist < 0.3) { type = ct.type; unsure = ct.margin < 0.05; } else unsure = true; }
       const cells = []; for (let r = pt.r0; r < pt.r0 + pt.h; r++) for (let c = pt.c0; c < pt.c0 + pt.w; c++) cells.push([r, c]);
-      reveals.push({
-        cells: partial ? [[pt.r0, pt.c0]] : cells, w: partial ? null : pt.w, h: partial ? null : pt.h, partial,
-        rarity: colored ? hueRarity(hm) : null, type, item: null, unsure,
-      });
+      // a picture of the item instead of a type icon: the whole item is revealed (identified later by identifyItems)
+      let art = null;
+      if (!pt.forcedPartial && colored) {
+        bp = bp || boardPlanes(norm);
+        const tiles = tilesFrom(bp, pt.r0, pt.c0, pt.w, pt.h);
+        const st = artStats(P, pt, hm, fillV);
+        if (globalThis.ART_DEBUG) globalThis.ART_DEBUG.push({ r: pt.r0, c: pt.c0, w: pt.w, h: pt.h, ...st });
+        if (st.art) art = tiles;
+      }
+      const rv = art
+        ? { cells, w: pt.w, h: pt.h, partial: false, rarity: edgeRarity(P, pt), type: null, item: null, unsure: false }
+        : { cells: partial ? [[pt.r0, pt.c0]] : cells, w: partial ? null : pt.w, h: partial ? null : pt.h, partial,
+            rarity: colored ? hueRarity(hm) : null, type, item: null, unsure };
+      if (art) Object.defineProperty(rv, 'art', { value: art, enumerable: false });
+      else if (!rv.partial && rv.type === null && colored) {         // no type icon: maybe a pale item picture
+        bp = bp || boardPlanes(norm);
+        Object.defineProperty(rv, 'maybeArt', { value: tilesFrom(bp, pt.r0, pt.c0, pt.w, pt.h), enumerable: false });
+      }
+      reveals.push(rv);
     }
   }
   reveals.sort((a, b) => a.cells[0][0] - b.cells[0][0] || a.cells[0][1] - b.cells[0][1]);
   return { reveals, grid: gr, warnings };
+}
+
+// Fill in the exact item for reveals that show the item picture.
+// items: the site's item list [{ k, id, r, t, w, h }]; loadIcon(id) -> Promise<ImageData> of img/icons/<id>.png
+export async function identifyItems(res, items, loadIcon, progress = () => {}) {
+  const cache = new Map();
+  const feature = id => { if (!cache.has(id)) cache.set(id, loadIcon(id).then(catalogFeature).catch(() => null)); return cache.get(id); };
+  const todo = (res.reveals || []).filter(rv => rv.art || rv.maybeArt);
+  let n = 0, done = 0;
+  for (const rv of todo) {
+    progress(done++, todo.length);
+    await new Promise(r => setTimeout(r, 0));     // let the page repaint between items
+    if (!rv.art && rv.maybeArt) {                 // accept only a clear match
+      const cands = items.filter(i => i.w === rv.w && i.h === rv.h && i.r === rv.rarity);
+      const m = cands.length ? await identify(rv.maybeArt, cands, feature) : null;
+      if (globalThis.MAYBE_DEBUG) globalThis.MAYBE_DEBUG.push({ at: rv.cells[0], w: rv.w, h: rv.h, m });
+      if (m && m.score >= MAYBE_ACCEPT && m.margin >= 0.1) { const it = items[m.k]; rv.item = it.k; rv.type = it.t; n++; }
+      continue;
+    }
+    let cands = items.filter(i => i.w === rv.w && i.h === rv.h && i.r === rv.rarity);
+    if (!cands.length) cands = items.filter(i => i.w === rv.w && i.h === rv.h);
+    const m = cands.length ? await identify(rv.art, cands, feature) : null;
+    if (m) { const it = items[m.k]; rv.item = it.k; rv.rarity = it.r; rv.type = it.t; rv.unsure = m.margin < 0.05 || m.score < 0.35; n++; }
+    else rv.unsure = true;
+  }
+  return n;
 }

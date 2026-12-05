@@ -1,7 +1,7 @@
-import { DATA } from './data.js?v=202612050647';
-import { STR } from './i18n.js?v=202612050647';
-import { readReveals } from './ingame.js?v=202612050647';
-import { prepare, solveBounds, bidTable, allowedFor, prefixTiles, SHAPES, COLS, ROWS, DEFAULT_SETTINGS } from './engine.js?v=202612050647';
+import { DATA } from './data.js?v=202612050725';
+import { STR } from './i18n.js?v=202612050725';
+import { readReveals, identifyItems } from './ingame.js?v=202612050725';
+import { prepare, solveBounds, bidTable, allowedFor, prefixTiles, SHAPES, COLS, ROWS, DEFAULT_SETTINGS } from './engine.js?v=202612050725';
 
 const model = prepare(DATA);
 const RNAMES = ['Z', 'S', 'A', 'B', 'C'];
@@ -207,7 +207,7 @@ $('btn-reset').onclick = () => {
 };
 
 // ------------------------------------------------------------------ computation
-const worker = new Worker(new URL('./worker.js?v=202612050647', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=202612050725', import.meta.url), { type: 'module' });
 let glpkP = import('../vendor/glpk.js').then(m => m.default()).catch(err => { console.error(err); return null; });
 let reqId = 0, last = { bounds: null, post: null };
 let timer = null;
@@ -291,6 +291,12 @@ let flashT = null;
 function flash(t) { setStatus(t, 'warn'); clearTimeout(flashT); flashT = setTimeout(() => renderResults(), 3500); }
 
 // ------------------------------------------------------------------ read reveals from a screenshot
+async function loadIcon(id) {
+  const img = new Image(); img.src = `img/icons/${id}.png`; await img.decode();
+  const cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0);
+  return cx.getImageData(0, 0, cv.width, cv.height);
+}
 async function importShot(blob) {
   if (!blob) return;
   const msg = $('shot-msg'); const say = (t, cls = '') => { msg.textContent = t; msg.className = 'shot-msg ' + cls; msg.hidden = false; };
@@ -302,11 +308,13 @@ async function importShot(blob) {
     await new Promise(r => setTimeout(r, 30));
     const res = readReveals(cx.getImageData(0, 0, cv.width, cv.height));
     if (res.error) { say(T().shotNoBoard, 'err'); return; }
+    // reveals that show the item picture: find the exact item among the catalog icons
+    await identifyItems(res, model.items, loadIcon, (i, n) => say(T().shotItems(i + 1, n)));
     if (state.clues.reveals.length && !confirm(T().shotReplace)) { msg.hidden = true; return; }
     state.clues.reveals = res.reveals.map(r => ({ ...r, id: nextId++ }));
     state.selected = null; changed();
-    const unsure = res.reveals.filter(r => r.unsure).length;
-    say(T().shotDone(res.reveals.length, unsure), unsure ? 'warn' : 'ok');
+    const unsure = res.reveals.filter(r => r.unsure).length, named = res.reveals.filter(r => r.item !== null).length;
+    say(T().shotDone(res.reveals.length, unsure, named), unsure ? 'warn' : 'ok');
   } catch (err) { console.error(err); say(T().shotFail(err.message || err), 'err'); }
 }
 $('btn-shot').onclick = () => $('shot-file').click();
