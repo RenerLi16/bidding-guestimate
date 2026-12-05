@@ -3,8 +3,8 @@
 //
 // What the game draws:  fill colour = rarity · solid border = exact outline · dashed single cell = partial reveal
 //                       light-grey glyph in the middle = type · no glyph = type unknown
-import { boardPlanes, tilesFrom, looksLikeArt, identify, catalogFeature } from './itemart.js?v=202612050747';
-import { TYPE_ICONS } from './typeicons.js?v=202612050747';
+import { boardPlanes, tilesFrom, looksLikeArt, identify, catalogFeature } from './itemart.js?v=202612052003';
+import { TYPE_ICONS } from './typeicons.js?v=202612052003';
 
 const COLS = 12, ROWS = 10, CELL = 100, NW = COLS * CELL, NH = ROWS * CELL;
 const GAP_LINE = 0.85;     // share of a boundary that must show a dividing line for it to count as a gap between items

@@ -12,7 +12,7 @@ export const COLS = 12, ROWS = 10;
 export const FIELDS = ['count', 'total', 'avg', 'tiles', 'max', 'one'];
 
 export const DEFAULT_SETTINGS = {
-  avgMeans: 'item', zMax: 3, valueCap: 10000000, useLimits: true, tileMin: 88, tileMax: 120, maxCopies: 6,
+  avgMeans: 'item', zMax: 3, valueCap: null, useLimits: true, tileMin: 88, tileMax: 120, maxCopies: 6,
   startBid: 600000, bidStep: 500000, loserShare: 0.25, useValuePrior: true,
 };
 

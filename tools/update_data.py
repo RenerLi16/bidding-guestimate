@@ -101,7 +101,7 @@ def main():
         sd = math.sqrt(sum(items[k]['p'] * (math.log(items[k]['v']) - mu) ** 2 for k in ks) / w) or 1
         for k in ks: f[k] = round((math.log(items[k]['v']) - mu) / sd, 4)
     grid = [round(-2 + 0.05 * i, 2) for i in range(81)]
-    step, nb, bw = 100000, 106, 700000
+    step, nb, bw = 100000, 200, 700000                 # value prior covers 0-20M
     vp = [sum(w * math.exp(-0.5 * (((b + 0.5) * step - v) / bw) ** 2) for v, w in zip(values, weights)) + 0.2 * sum(weights) / nb for b in range(nb)]
     s = sum(vp)
     data = dict(

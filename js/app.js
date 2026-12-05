@@ -1,7 +1,7 @@
-import { DATA } from './data.js?v=202612050747';
-import { STR } from './i18n.js?v=202612050747';
-import { readReveals, identifyItems } from './ingame.js?v=202612050747';
-import { prepare, solveBounds, bidTable, allowedFor, prefixTiles, SHAPES, COLS, ROWS, DEFAULT_SETTINGS } from './engine.js?v=202612050747';
+import { DATA } from './data.js?v=202612052003';
+import { STR } from './i18n.js?v=202612052003';
+import { readReveals, identifyItems } from './ingame.js?v=202612052003';
+import { prepare, solveBounds, bidTable, allowedFor, prefixTiles, SHAPES, COLS, ROWS, DEFAULT_SETTINGS } from './engine.js?v=202612052003';
 
 const model = prepare(DATA);
 const RNAMES = ['Z', 'S', 'A', 'B', 'C'];
@@ -16,6 +16,8 @@ let state = { clues: freshClues(), settings: { ...DEFAULT_SETTINGS }, selected: 
 try {
   const saved = JSON.parse(localStorage.getItem('bg-state') || 'null');
   if (saved && saved.clues) state = { ...state, ...saved, settings: { ...DEFAULT_SETTINGS, ...saved.settings }, selected: null };
+  // the old default 10,000,000 cap turned out to be wrong (boards above 10M happen): drop it from saved settings
+  if (state.settings.valueCap === 10000000) state.settings.valueCap = null;
 } catch (e) { /* storage unavailable */ }
 const save = () => { try { localStorage.setItem('bg-state', JSON.stringify({ clues: state.clues, settings: state.settings })); } catch (e) { } };
 let lang = 'zh';
@@ -207,7 +209,7 @@ $('btn-reset').onclick = () => {
 };
 
 // ------------------------------------------------------------------ computation
-const worker = new Worker(new URL('./worker.js?v=202612050747', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=202612052003', import.meta.url), { type: 'module' });
 let glpkP = import('../vendor/glpk.js').then(m => m.default()).catch(err => { console.error(err); return null; });
 let reqId = 0, last = { bounds: null, post: null };
 let timer = null;
