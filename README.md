@@ -68,3 +68,11 @@ To force a specific average instead (for example, if you know a typical board is
 - **Lowest/highest**: an integer program solved with GLPK (`vendor/glpk.js`). If the exact solve takes longer than a moment, it shows the relaxed problem's bound instead, which is still guaranteed to contain the true value. That case is marked "safe bound".
 
 `vendor/glpk.js` is [glpk.js](https://github.com/jvail/glpk.js) (GPL-3.0, license in `vendor/GLPK-LICENSE`).
+
+## 截图识别 / Reading a screenshot
+
+Click **截图识别**, paste a screenshot (⌘V / Ctrl+V), or drop one on the board. Close the 表格 panel first so the whole board shows.
+The reader (`js/ingame.js`, runs entirely in the browser) finds the 12×10 board, then for each reveal reads:
+fill colour → rarity, solid vs dashed border → full outline vs partial (one cell), centre icon → type (`js/typeicons.js` templates).
+Reveals whose type icon is uncertain get a yellow dashed outline — check those. Rebuild templates with `ingame/icons.py`.
+Not handled yet: reveals that show the item picture, grey shape-only reveals, photos of a screen taken at an angle.

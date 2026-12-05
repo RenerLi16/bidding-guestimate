@@ -1,5 +1,6 @@
 import { DATA } from './data.js';
 import { STR } from './i18n.js';
+import { readReveals } from './ingame.js';
 import { prepare, solveBounds, bidTable, allowedFor, prefixTiles, SHAPES, COLS, ROWS, DEFAULT_SETTINGS } from './engine.js';
 
 const model = prepare(DATA);
@@ -83,7 +84,7 @@ function renderBoard() {
     const rs = rv.cells.map(x => x[0]), cs = rv.cells.map(x => x[1]);
     const r0 = Math.min(...rs), c0 = Math.min(...cs), w = Math.max(...cs) - c0 + 1, h = Math.max(...rs) - r0 + 1;
     const d = document.createElement('div');
-    d.className = 'rv' + (rv.partial ? ' partial' : '') + (state.selected === rv.id ? ' sel' : '');
+    d.className = 'rv' + (rv.partial ? ' partial' : '') + (rv.unsure ? ' unsure' : '') + (state.selected === rv.id ? ' sel' : '');
     Object.assign(d.style, { left: c0 * s + 2 + 'px', top: r0 * s + 2 + 'px', width: w * s - 4 + 'px', height: h * s - 4 + 'px' });
     const it = rv.item !== null ? model.items[rv.item] : null;
     const r = it ? it.r : rv.rarity, t = it ? it.t : rv.type;
@@ -133,6 +134,7 @@ props.addEventListener('click', e => {
   }
   const b = e.target.closest('button'); if (!b) return;
   const k = b.dataset.k, v = b.dataset.v === '' ? null : +b.dataset.v;
+  rv.unsure = false;
   if (k === 'rarity') { rv.rarity = v; rv.item = null; }
   else if (k === 'type') { rv.type = v; rv.item = null; }
   else if (k === 'shape') { if (v === null) { rv.w = rv.h = null; } else { rv.w = SHAPES[v][0]; rv.h = SHAPES[v][1]; } rv.item = null; }
@@ -199,6 +201,7 @@ dlg.addEventListener('close', () => {
   state.settings = s; changed();
 });
 $('btn-reset').onclick = () => {
+  $('shot-msg').hidden = true;
   if (!confirm(T().confirmNew)) return;
   state.clues = freshClues(); state.selected = null; buildChart(); changed();
 };
@@ -286,6 +289,37 @@ function renderBids(res, bounds) {
 }
 let flashT = null;
 function flash(t) { setStatus(t, 'warn'); clearTimeout(flashT); flashT = setTimeout(() => renderResults(), 3500); }
+
+// ------------------------------------------------------------------ read reveals from a screenshot
+async function importShot(blob) {
+  if (!blob) return;
+  const msg = $('shot-msg'); const say = (t, cls = '') => { msg.textContent = t; msg.className = 'shot-msg ' + cls; msg.hidden = false; };
+  say(T().shotReading);
+  try {
+    const bmp = await createImageBitmap(blob);
+    const cv = document.createElement('canvas'); cv.width = bmp.width; cv.height = bmp.height;
+    const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(bmp, 0, 0);
+    await new Promise(r => setTimeout(r, 30));
+    const res = readReveals(cx.getImageData(0, 0, cv.width, cv.height));
+    if (res.error) { say(T().shotNoBoard, 'err'); return; }
+    if (state.clues.reveals.length && !confirm(T().shotReplace)) { msg.hidden = true; return; }
+    state.clues.reveals = res.reveals.map(r => ({ ...r, id: nextId++ }));
+    state.selected = null; changed();
+    const unsure = res.reveals.filter(r => r.unsure).length;
+    say(T().shotDone(res.reveals.length, unsure), unsure ? 'warn' : 'ok');
+  } catch (err) { console.error(err); say(T().shotFail(err.message || err), 'err'); }
+}
+$('btn-shot').onclick = () => $('shot-file').click();
+$('shot-file').onchange = e => { importShot(e.target.files[0]); e.target.value = ''; };
+document.addEventListener('paste', e => {
+  if (e.target.matches && e.target.matches('input')) return;
+  const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+  if (it) { e.preventDefault(); importShot(it.getAsFile()); }
+});
+const wrap = document.querySelector('.board-wrap');
+wrap.addEventListener('dragover', e => { e.preventDefault(); wrap.classList.add('drop'); });
+wrap.addEventListener('dragleave', () => wrap.classList.remove('drop'));
+wrap.addEventListener('drop', e => { e.preventDefault(); wrap.classList.remove('drop'); const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if (f) importShot(f); });
 
 $('btn-lang').onclick = () => {
   lang = lang === 'zh' ? 'en' : 'zh';

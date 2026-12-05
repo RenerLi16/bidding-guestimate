@@ -11,6 +11,8 @@
   <header class="topbar">
     <div class="brand"><span data-i18n="brand"></span> <span class="sub" data-i18n="brandSub"></span></div>
     <div class="actions">
+      <button id="btn-shot" data-i18n="shotBtn"></button>
+      <input type="file" id="shot-file" accept="image/*" hidden>
       <button id="btn-lang" class="ghost" data-i18n="langBtn"></button>
       <button id="btn-settings" class="ghost" data-i18n="settings"></button>
       <button id="btn-reset" class="danger" data-i18n="newGame"></button>
@@ -29,6 +31,7 @@
       <div class="board-wrap">
         <div class="board" id="board"></div>
         <div class="hint" data-i18n="hint"></div>
+        <div class="shot-msg" id="shot-msg" hidden></div>
       </div>
 
       <div class="props" id="props" hidden></div>

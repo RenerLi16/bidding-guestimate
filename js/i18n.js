@@ -2,6 +2,9 @@
 export const STR = {
   zh: {
     brand: '盲盒估值助手', brandSub: 'Bidding Guestimate', settings: '设置', newGame: '新对局', langBtn: 'EN',
+    shotBtn: '截图识别', shotReading: '正在识别截图…', shotNoBoard: '没有在截图里找到棋盘。请关闭“表格”面板，让整个棋盘露出来后再截图。',
+    shotDone: (n, u) => `已从截图识别出 ${n} 个揭示${u ? `，其中 ${u} 个类型不确定（已标黄框），请检查` : ''}。也可以直接粘贴（⌘V）或把截图拖到棋盘上。`,
+    shotReplace: '用截图里的揭示替换当前棋盘上的揭示？', shotFail: e => `识别失败：${e}`,
     min: '最低可能', mean: '期望值', max: '最高可能', likely: (a, b) => `大概率 ${a} – ${b}`,
     hint: '拖动框选已揭示物品的轮廓 · 点击单格添加部分揭示 · 点击已揭示物品进行编辑',
     chartTitle: '表格', chartFoot: '不知道的格子留空即可。',
@@ -35,6 +38,9 @@ export const STR = {
   },
   en: {
     brand: 'Bidding Guestimate', brandSub: '盲盒估值', settings: 'Settings', newGame: 'New game', langBtn: '中文',
+    shotBtn: 'Read screenshot', shotReading: 'Reading screenshot…', shotNoBoard: "Couldn't find the board in that screenshot. Close the 表格 panel so the whole board shows, then take it again.",
+    shotDone: (n, u) => `Read ${n} reveals from the screenshot${u ? `; ${u} with an uncertain type (yellow outline) — please check` : ''}. You can also paste (⌘V) or drop a screenshot on the board.`,
+    shotReplace: 'Replace the reveals on the board with the ones in this screenshot?', shotFail: e => `Couldn't read the screenshot: ${e}`,
     min: 'Lowest possible', mean: 'Expected', max: 'Highest possible', likely: (a, b) => `likely ${a} – ${b}`,
     hint: 'Drag to outline a revealed item · click one tile for a partial reveal · click a reveal to edit it',
     chartTitle: '表格 · Clues', chartFoot: "Leave a box empty if you don't know it.",
