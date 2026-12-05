@@ -1,7 +1,7 @@
-import { DATA } from './data.js?v=202612050725';
-import { STR } from './i18n.js?v=202612050725';
-import { readReveals, identifyItems } from './ingame.js?v=202612050725';
-import { prepare, solveBounds, bidTable, allowedFor, prefixTiles, SHAPES, COLS, ROWS, DEFAULT_SETTINGS } from './engine.js?v=202612050725';
+import { DATA } from './data.js?v=202612050747';
+import { STR } from './i18n.js?v=202612050747';
+import { readReveals, identifyItems } from './ingame.js?v=202612050747';
+import { prepare, solveBounds, bidTable, allowedFor, prefixTiles, SHAPES, COLS, ROWS, DEFAULT_SETTINGS } from './engine.js?v=202612050747';
 
 const model = prepare(DATA);
 const RNAMES = ['Z', 'S', 'A', 'B', 'C'];
@@ -207,7 +207,7 @@ $('btn-reset').onclick = () => {
 };
 
 // ------------------------------------------------------------------ computation
-const worker = new Worker(new URL('./worker.js?v=202612050725', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=202612050747', import.meta.url), { type: 'module' });
 let glpkP = import('../vendor/glpk.js').then(m => m.default()).catch(err => { console.error(err); return null; });
 let reqId = 0, last = { bounds: null, post: null };
 let timer = null;
@@ -228,19 +228,24 @@ async function compute() {
   });
   const boundsP = glpkP.then(g => g ? solveBounds(model, clues, settings, g) : null).catch(err => ({ error: String(err) }));
   last = { post: null, bounds: null };
-  const runWorker = (seeds) => new Promise(res => {
+  const runWorker = (seeds, more) => new Promise(res => {
     const h = e => { if (e.data.id === id) { worker.removeEventListener('message', h); res(e.data); } };
-    worker.addEventListener('message', h); worker.postMessage({ id, clues, settings, seeds });
+    worker.addEventListener('message', h); worker.postMessage({ id, clues, settings, seeds, more });
   });
   postP.then(post => { if (id !== reqId) return; last.post = post; renderResults(); });
-  // if few boards matched, sample again starting from boards the solver found
+  // if few boards matched, sample again: from boards the solver found, then with other random starts and longer runs
   Promise.all([postP, boundsP]).then(async ([post, bounds]) => {
-    if (id !== reqId || !bounds || !bounds.seeds || bounds.infeasible) return;
-    const n = post && post.ok && post.res ? post.res.n : 0;
-    if (n >= 200) return;
-    const again = await runWorker(bounds.seeds);
-    if (id !== reqId) return;
-    if (again.ok && again.res && again.res.n > n) { last.post = again; renderResults(); }
+    if (id !== reqId || (bounds && bounds.infeasible)) return;
+    const seeds = bounds && bounds.seeds;
+    let best = post, n = post && post.ok && post.res ? post.res.n : 0;
+    const tries = [[seeds, null], [seeds, { seed: 999, chains: 12 }], [seeds, { seed: 4242, burn: 80000 }]].filter(([s, m]) => s || m);
+    for (const [s, m] of tries) {
+      if (n >= 200) break;
+      const again = await runWorker(s, m);
+      if (id !== reqId) return;
+      const n2 = again.ok && again.res ? again.res.n : 0;
+      if (n2 > n) { best = again; n = n2; last.post = again; renderResults(); }
+    }
   });
   boundsP.then(bounds => { if (id !== reqId) return; last.bounds = bounds; renderResults(); });
 }
