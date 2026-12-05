@@ -1,0 +1,57 @@
+# Bidding Guestimate
+
+A live board-value estimator for the 绝区零 (Zenless Zone Zero) auction event. You enter what you've learned during a game, and it shows:
+
+- **Lowest possible / highest possible**: the cheapest and most expensive boards that still fit every clue, plus the rules in Settings.
+- **Expected**: the average over thousands of random boards that fit every clue, with a likely (90%) range.
+- **Bidding**: for each price in the open auction, the expected profit if you win there, the chance that winning there is profitable, and your expected share if someone else wins there and overpays.
+
+Everything runs in your browser, with no server.
+
+## Using it
+
+- **Revealed outline** (location and shape known): drag across the tiles. Then set rarity and type in the panel below, or pick the exact item if it was fully revealed.
+- **Partial reveal** (rarity/type shown on one tile): click that tile once.
+- **Chart (表格)**: type any numbers you know. Leave the rest empty.
+  - Rows are the whole board, each rarity and each type.
+  - Columns are 总件数, 总价值, 平均单价, 总占格数, the priciest item, and the value of one item in that group.
+- **New game** clears everything. Your inputs are saved in the browser between page loads.
+
+## Run locally
+
+Browsers block module scripts from `file://`, so serve the folder:
+
+```
+python3 -m http.server 8000
+```
+
+Then open http://localhost:8000.
+
+## Publish on GitHub Pages
+
+Push this folder to the repo. In GitHub, go to Settings → Pages → Build and deployment, choose "Deploy from a branch", select `main` / root, and save.
+
+## Updating the statistics
+
+`js/data.js` holds the catalog and the statistics learned from recorded boards: how often each item appears, how many items of each rarity a board has, tiles used, and board values.
+
+After recording more boards with the recognizer, rebuild it:
+
+```
+python3 tools/update_data.py ../path/to/recognizer/data/catalog.json ../path/to/results_dir [more results dirs]
+```
+
+Only boards whose item sum matched the on-screen board value are used. The first 65 boards came from show-off posts, so the expected value leans high. Adding your own boards, kept regardless of how good they are, fixes this.
+
+## How it works
+
+- **Model**
+  - The board fills row by row with no gaps, using 88–120 tiles.
+  - Each rarity's item count follows the recorded boards.
+  - Items within a rarity follow their recorded frequencies.
+  - Each rarity also has a "value level" factor, so cheap boards tend to be cheap across the board.
+  - A smoothed prior on total board value is applied on top.
+- **Expected value**: a Markov chain Monte Carlo sampler (`js/engine.js`, run in `js/worker.js`) keeps only boards that satisfy every clue exactly.
+- **Lowest/highest**: an integer program solved with GLPK (`vendor/glpk.js`). If the exact solve takes longer than a moment, it shows the relaxed problem's bound instead, which is still guaranteed to contain the true value. That case is marked "safe bound".
+
+`vendor/glpk.js` is [glpk.js](https://github.com/jvail/glpk.js) (GPL-3.0, license in `vendor/GLPK-LICENSE`).

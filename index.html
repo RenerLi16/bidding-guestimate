@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bidding Guestimate</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Bidding Guestimate <span class="sub">盲盒估值</span></div>
+    <div class="actions">
+      <button id="btn-settings" class="ghost">Settings</button>
+      <button id="btn-reset" class="danger">New game</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="left">
+      <div class="results" id="results">
+        <div class="stat"><div class="label">Lowest possible</div><div class="value" id="r-min">—</div><div class="note" id="r-min-note"></div></div>
+        <div class="stat main"><div class="label">Expected</div><div class="value" id="r-mean">—</div><div class="note" id="r-range"></div></div>
+        <div class="stat"><div class="label">Highest possible</div><div class="value" id="r-max">—</div><div class="note" id="r-max-note"></div></div>
+      </div>
+      <div class="status" id="status"></div>
+
+      <div class="board-wrap">
+        <div class="board" id="board"></div>
+        <div class="hint">Drag to outline a revealed item · click one tile for a partial reveal · click a reveal to edit it</div>
+      </div>
+
+      <div class="props" id="props" hidden></div>
+    </section>
+
+    <section class="right">
+      <div class="panel">
+        <div class="panel-title">表格 · Clues</div>
+        <div class="table-scroll">
+          <table class="chart" id="chart"></table>
+        </div>
+        <div class="chart-foot">Leave a box empty if you don't know it. <span id="avg-note"></span></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">Bidding <span class="sub">open auction</span></div>
+        <div class="bid-head" id="bid-head">—</div>
+        <div class="table-scroll"><table class="bids" id="bids"></table></div>
+        <div class="chart-foot" id="bid-note"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="settings">
+    <form method="dialog" class="settings-form">
+      <h2>Settings</h2>
+      <label>平均单价 means
+        <select name="avgMeans"><option value="item">value per item (总价值 ÷ 总件数)</option><option value="tile">value per tile (总价值 ÷ 总占格数)</option></select>
+      </label>
+      <label>Board value cap <input name="valueCap" inputmode="numeric" placeholder="none"></label>
+      <label>Most Z items on a board <input name="zMax" inputmode="numeric"></label>
+      <label>Tiles used, minimum <input name="tileMin" inputmode="numeric"></label>
+      <label>Tiles used, maximum <input name="tileMax" inputmode="numeric"></label>
+      <label class="check"><input type="checkbox" name="useLimits"> Keep item counts within what real boards showed</label>
+      <label>Most copies of one item <input name="maxCopies" inputmode="numeric"></label>
+      <label class="check"><input type="checkbox" name="useValuePrior"> Use the board-value distribution from recorded boards</label>
+      <h3>Auction</h3>
+      <label>Opening bid <input name="startBid" inputmode="numeric"></label>
+      <label>Bid step <input name="bidStep" inputmode="numeric"></label>
+      <label>Losers' share of the winner's loss <input name="loserShare" inputmode="decimal"></label>
+      <div class="dlg-actions"><button value="default" class="ghost" id="btn-defaults">Restore defaults</button><button value="ok">Done</button></div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

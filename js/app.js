@@ -1,0 +1,267 @@
+import { DATA } from './data.js';
+import { prepare, solveBounds, bidTable, allowedFor, prefixTiles, SHAPES, COLS, ROWS, DEFAULT_SETTINGS } from './engine.js';
+
+const model = prepare(DATA);
+const RNAMES = ['Z', 'S', 'A', 'B', 'C'];
+const TYPES = DATA.types;
+const fmt = n => (n === null || n === undefined || Number.isNaN(n)) ? '—' : Math.round(n).toLocaleString('en-US');
+const $ = id => document.getElementById(id);
+
+// ------------------------------------------------------------------ state
+const emptyRow = () => ({ count: null, total: null, avg: null, tiles: null, max: null, one: null });
+const freshClues = () => ({ chart: { all: emptyRow(), R: RNAMES.map(emptyRow), T: TYPES.map(emptyRow) }, reveals: [] });
+let state = { clues: freshClues(), settings: { ...DEFAULT_SETTINGS }, selected: null };
+try {
+  const saved = JSON.parse(localStorage.getItem('bg-state') || 'null');
+  if (saved && saved.clues) state = { ...state, ...saved, settings: { ...DEFAULT_SETTINGS, ...saved.settings }, selected: null };
+} catch (e) { /* storage unavailable */ }
+const save = () => { try { localStorage.setItem('bg-state', JSON.stringify({ clues: state.clues, settings: state.settings })); } catch (e) { } };
+let nextId = 1 + Math.max(0, ...state.clues.reveals.map(r => r.id || 0));
+
+// ------------------------------------------------------------------ board
+const board = $('board');
+for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+  const d = document.createElement('div'); d.className = 'cell'; d.dataset.r = r; d.dataset.c = c; board.appendChild(d);
+}
+const preview = document.createElement('div'); preview.className = 'preview'; preview.hidden = true; board.appendChild(preview);
+const cellSize = () => board.getBoundingClientRect().width / COLS;
+const cellAt = (e) => {
+  const b = board.getBoundingClientRect(), s = b.width / COLS;
+  const c = Math.floor((e.clientX - b.left) / s), r = Math.floor((e.clientY - b.top) / s);
+  return (r < 0 || r >= ROWS || c < 0 || c >= COLS) ? null : [r, c];
+};
+const occupiedBy = (r, c) => state.clues.reveals.find(rv => rv.cells.some(([a, b]) => a === r && b === c));
+const isShape = (w, h) => SHAPES.some(([a, b]) => a === w && b === h);
+
+let drag = null;
+board.addEventListener('pointerdown', e => {
+  if (e.target.closest('.rv')) return;
+  const p = cellAt(e); if (!p) return;
+  drag = { start: p, end: p }; board.setPointerCapture(e.pointerId); drawPreview();
+});
+board.addEventListener('pointermove', e => { if (!drag) return; const p = cellAt(e); if (p) { drag.end = p; drawPreview(); } });
+board.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const { r0, c0, w, h } = rectOf(drag); preview.hidden = true; drag = null;
+  const cells = []; for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) cells.push([r, c]);
+  if (cells.some(([r, c]) => occupiedBy(r, c))) { flash('That area overlaps an existing reveal.'); return; }
+  if (w === 1 && h === 1) addReveal({ cells, w: null, h: null, partial: true });
+  else if (isShape(w, h)) addReveal({ cells, w, h, partial: false });
+  else flash(`${w}×${h} isn't an item shape. Shapes: 1×1, 2×1, 1×2, 2×2, 3×2, 2×3, 3×3, 4×3, 3×4 (width×height).`);
+});
+board.addEventListener('pointercancel', () => { drag = null; preview.hidden = true; });
+function rectOf(d) {
+  const r0 = Math.min(d.start[0], d.end[0]), r1 = Math.max(d.start[0], d.end[0]);
+  const c0 = Math.min(d.start[1], d.end[1]), c1 = Math.max(d.start[1], d.end[1]);
+  return { r0, c0, w: c1 - c0 + 1, h: r1 - r0 + 1 };
+}
+function drawPreview() {
+  const { r0, c0, w, h } = rectOf(drag), s = cellSize();
+  Object.assign(preview.style, { left: c0 * s + 'px', top: r0 * s + 'px', width: w * s + 'px', height: h * s + 'px' });
+  preview.classList.toggle('bad', !(w === 1 && h === 1) && !isShape(w, h));
+  preview.hidden = false;
+}
+function addReveal({ cells, w, h, partial }) {
+  const rv = { id: nextId++, cells, w, h, partial, rarity: null, type: null, item: null };
+  state.clues.reveals.push(rv); state.selected = rv.id; changed();
+}
+
+function renderBoard() {
+  board.querySelectorAll('.rv').forEach(n => n.remove());
+  const s = cellSize(), pre = prefixTiles(state.clues);
+  board.querySelectorAll('.cell').forEach(d => d.classList.toggle('prefix', (+d.dataset.r) * COLS + (+d.dataset.c) < pre));
+  for (const rv of state.clues.reveals) {
+    const rs = rv.cells.map(x => x[0]), cs = rv.cells.map(x => x[1]);
+    const r0 = Math.min(...rs), c0 = Math.min(...cs), w = Math.max(...cs) - c0 + 1, h = Math.max(...rs) - r0 + 1;
+    const d = document.createElement('div');
+    d.className = 'rv' + (rv.partial ? ' partial' : '') + (state.selected === rv.id ? ' sel' : '');
+    Object.assign(d.style, { left: c0 * s + 2 + 'px', top: r0 * s + 2 + 'px', width: w * s - 4 + 'px', height: h * s - 4 + 'px' });
+    const it = rv.item !== null ? model.items[rv.item] : null;
+    const r = it ? it.r : rv.rarity, t = it ? it.t : rv.type;
+    const col = r === null ? 'var(--U)' : `var(--${RNAMES[r]})`;
+    d.style.borderColor = col; d.style.background = `color-mix(in srgb, ${col} 38%, transparent)`;
+    if (it) {
+      const img = document.createElement('img'); img.src = `img/icons/${it.id}.png`; img.alt = it.id; d.appendChild(img);
+      const v = document.createElement('div'); v.className = 'v'; v.textContent = fmt(it.v); d.appendChild(v);
+    } else {
+      const lab = document.createElement('div'); lab.className = 't';
+      lab.textContent = [r !== null ? RNAMES[r] : '', t !== null ? TYPES[t].slice(0, 2) : ''].filter(Boolean).join(' ') || '?';
+      d.appendChild(lab);
+    }
+    d.addEventListener('pointerdown', e => { e.stopPropagation(); state.selected = rv.id; renderBoard(); renderProps(); });
+    board.appendChild(d);
+  }
+}
+new ResizeObserver(() => renderBoard()).observe(board);
+
+// ------------------------------------------------------------------ properties panel
+const props = $('props');
+function renderProps() {
+  const rv = state.clues.reveals.find(x => x.id === state.selected);
+  if (!rv) { props.hidden = true; props.innerHTML = ''; return; }
+  props.hidden = false;
+  const it = rv.item !== null ? model.items[rv.item] : null;
+  const shapeTxt = rv.w ? `${rv.w}×${rv.h}` : 'unknown';
+  props.innerHTML = `
+    <h3>${rv.partial ? 'Partial reveal' : 'Revealed outline'} · row ${rv.cells[0][0] + 1}, col ${rv.cells[0][1] + 1} · shape ${shapeTxt}</h3>
+    <div class="row"><span class="lbl">Rarity</span>${['?', ...RNAMES].map((n, i) => `<button class="chip ${i ? 'r-' + n : ''} ${((i ? i - 1 : null) === (it ? it.r : rv.rarity)) ? 'on' : ''}" data-k="rarity" data-v="${i ? i - 1 : ''}">${n}</button>`).join('')}</div>
+    <div class="row"><span class="lbl">Type</span>${['?', ...TYPES].map((n, i) => `<button class="chip ${((i ? i - 1 : null) === (it ? it.t : rv.type)) ? 'on' : ''}" data-k="type" data-v="${i ? i - 1 : ''}">${n}</button>`).join('')}</div>
+    ${rv.partial ? `<div class="row"><span class="lbl">Shape</span>${['?', ...SHAPES.map(([a, b]) => `${a}×${b}`)].map((n, i) => `<button class="chip ${(i === 0 ? !rv.w : (rv.w === SHAPES[i - 1][0] && rv.h === SHAPES[i - 1][1])) ? 'on' : ''}" data-k="shape" data-v="${i ? i - 1 : ''}">${n}</button>`).join('')}</div>` : ''}
+    <div class="row"><span class="lbl">Item</span><span>${it ? `<b>${it.id}</b> · ${fmt(it.v)} · ${TYPES[it.t]} · ${it.w}×${it.h}` : 'not identified — pick it below if fully revealed'}</span>${it ? '<button data-k="clearitem">Clear item</button>' : ''}</div>
+    <div class="picker" id="picker"></div>
+    <div class="props-foot"><button class="danger" data-k="delete">Delete reveal</button><button data-k="close">Done</button></div>`;
+  const cand = allowedFor(model, { ...rv, item: null }).map(k => model.items[k]).sort((a, b) => b.v - a.v);
+  $('picker').innerHTML = cand.length ? cand.map(c => `<div class="pick ${rv.item === c.k ? 'on' : ''}" data-item="${c.k}" title="${c.id} ${TYPES[c.t]}"><img loading="lazy" src="img/icons/${c.id}.png" alt="${c.id}">${fmt(c.v)}</div>`).join('') : '<div class="chart-foot">No catalog item fits this rarity, type and shape.</div>';
+}
+props.addEventListener('click', e => {
+  const rv = state.clues.reveals.find(x => x.id === state.selected); if (!rv) return;
+  const pick = e.target.closest('.pick');
+  if (pick) {
+    const it = model.items[+pick.dataset.item];
+    rv.item = it.k; rv.rarity = it.r; rv.type = it.t;
+    if (rv.partial) { rv.w = it.w; rv.h = it.h; }
+    changed(); return;
+  }
+  const b = e.target.closest('button'); if (!b) return;
+  const k = b.dataset.k, v = b.dataset.v === '' ? null : +b.dataset.v;
+  if (k === 'rarity') { rv.rarity = v; rv.item = null; }
+  else if (k === 'type') { rv.type = v; rv.item = null; }
+  else if (k === 'shape') { if (v === null) { rv.w = rv.h = null; } else { rv.w = SHAPES[v][0]; rv.h = SHAPES[v][1]; } rv.item = null; }
+  else if (k === 'clearitem') { rv.item = null; }
+  else if (k === 'delete') { state.clues.reveals = state.clues.reveals.filter(x => x !== rv); state.selected = null; }
+  else if (k === 'close') { state.selected = null; }
+  changed();
+});
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, select')) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected) { state.clues.reveals = state.clues.reveals.filter(x => x.id !== state.selected); state.selected = null; changed(); }
+  if (e.key === 'Escape') { state.selected = null; renderBoard(); renderProps(); }
+});
+
+// ------------------------------------------------------------------ chart
+const COLS_DEF = [
+  ['count', '总件数', 'items'], ['total', '总价值', 'total value'], ['avg', '平均单价', 'average'],
+  ['tiles', '总占格数', 'tiles'], ['max', '最高单价', 'priciest item'], ['one', '某件单价', 'one item is'],
+];
+function buildChart() {
+  const t = $('chart');
+  const head = `<tr><th></th>${COLS_DEF.map(([, zh, en]) => `<th>${zh}<small>${en}</small></th>`).join('')}</tr>`;
+  const line = (key, name, color) => `<tr><td class="name" style="border-left-color:${color}">${name}</td>${COLS_DEF.map(([f]) => `<td><input data-row="${key}" data-f="${f}" inputmode="numeric" autocomplete="off"></td>`).join('')}</tr>`;
+  t.innerHTML = head + line('all', '全部 all', 'var(--accent)') +
+    `<tr class="sep"><td colspan="7">稀有度 rarity</td></tr>` + RNAMES.map((n, i) => line('R' + i, n, `var(--${n})`)).join('') +
+    `<tr class="sep"><td colspan="7">类型 type</td></tr>` + TYPES.map((n, i) => line('T' + i, n, 'var(--U)')).join('');
+  t.querySelectorAll('input').forEach(inp => {
+    const v = rowRef(inp.dataset.row)[inp.dataset.f];
+    inp.value = v === null ? '' : v.toLocaleString('en-US');
+    inp.addEventListener('input', () => {
+      const raw = inp.value.replace(/[,\s，]/g, '');
+      const ok = raw === '' || /^\d+(\.\d+)?$/.test(raw);
+      inp.classList.toggle('bad', !ok);
+      if (!ok) return;
+      rowRef(inp.dataset.row)[inp.dataset.f] = raw === '' ? null : Number(raw);
+      changed(false);
+    });
+    inp.addEventListener('blur', () => { const v = rowRef(inp.dataset.row)[inp.dataset.f]; if (v !== null && !inp.classList.contains('bad')) inp.value = v.toLocaleString('en-US'); });
+  });
+}
+function rowRef(key) {
+  const ch = state.clues.chart;
+  return key === 'all' ? ch.all : key[0] === 'R' ? ch.R[+key.slice(1)] : ch.T[+key.slice(1)];
+}
+
+// ------------------------------------------------------------------ settings
+const dlg = $('settings'), form = dlg.querySelector('form');
+$('btn-settings').onclick = () => {
+  const s = state.settings;
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === 'checkbox') el.checked = !!s[el.name];
+    else el.value = s[el.name] === null ? '' : s[el.name];
+  }
+  dlg.showModal();
+};
+dlg.addEventListener('close', () => {
+  if (dlg.returnValue === 'default') { state.settings = { ...DEFAULT_SETTINGS }; changed(); return; }
+  const s = { ...state.settings };
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === 'checkbox') s[el.name] = el.checked;
+    else if (el.name === 'avgMeans') s[el.name] = el.value;
+    else { const raw = el.value.replace(/[,\s]/g, ''); s[el.name] = raw === '' ? (el.name === 'valueCap' ? null : DEFAULT_SETTINGS[el.name]) : Number(raw); }
+  }
+  state.settings = s; changed();
+});
+$('btn-reset').onclick = () => {
+  if (!confirm('Clear all clues and reveals for a new game?')) return;
+  state.clues = freshClues(); state.selected = null; buildChart(); changed();
+};
+
+// ------------------------------------------------------------------ computation
+const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+let glpkP = import('../vendor/glpk.js').then(m => m.default()).catch(err => { console.error(err); return null; });
+let reqId = 0, last = { bounds: null, post: null };
+let timer = null;
+function changed(rerenderChart = false) {
+  save(); renderBoard(); renderProps();
+  if (rerenderChart) buildChart();
+  $('avg-note').textContent = state.settings.avgMeans === 'tile' ? '平均单价 = value per tile (change in Settings).' : '平均单价 = value per item (change in Settings).';
+  clearTimeout(timer); timer = setTimeout(compute, 250);
+}
+async function compute() {
+  const id = ++reqId;
+  const clues = JSON.parse(JSON.stringify({ chart: state.clues.chart, reveals: state.clues.reveals }));
+  const settings = { ...state.settings };
+  setStatus('Calculating…');
+  const postP = new Promise(res => {
+    const h = e => { if (e.data.id === id) { worker.removeEventListener('message', h); res(e.data); } };
+    worker.addEventListener('message', h); worker.postMessage({ id, clues, settings });
+  });
+  const boundsP = glpkP.then(g => g ? solveBounds(model, clues, settings, g) : null).catch(err => ({ error: String(err) }));
+  last = { post: null, bounds: null };
+  postP.then(post => { if (id !== reqId) return; last.post = post; renderResults(); });
+  boundsP.then(bounds => { if (id !== reqId) return; last.bounds = bounds; renderResults(); });
+}
+function setStatus(t, cls = '') { const s = $('status'); s.textContent = t; s.className = 'status ' + cls; }
+function renderResults() {
+  const { post, bounds } = last;
+  if (!post && !bounds) return;
+  const res = post && post.ok ? post.res : null;
+  if (bounds && bounds.infeasible) {
+    ['r-min', 'r-mean', 'r-max'].forEach(i => $(i).textContent = '—'); $('r-range').textContent = '';
+    setStatus('These clues contradict each other (no board fits all of them). Check the last thing you entered.', 'err');
+    $('bid-head').textContent = '—'; $('bids').innerHTML = ''; return;
+  }
+  if (!post) setStatus('Calculating…');
+  $('r-min').textContent = bounds && !bounds.error ? fmt(bounds.min) : '—';
+  $('r-max').textContent = bounds && !bounds.error ? fmt(bounds.max) : '—';
+  $('r-min-note').textContent = bounds && bounds.minExact === false ? 'safe bound (not exact)' : '';
+  const atCap = state.settings.valueCap && bounds && bounds.max >= state.settings.valueCap;
+  if (atCap) $('r-max').textContent = fmt(state.settings.valueCap);
+  $('r-max-note').textContent = atCap ? 'the value cap' : (bounds && bounds.maxExact === false ? 'safe bound (not exact)' : '');
+  if (!post) return;
+  if (!res || !res.n) {
+    $('r-mean').textContent = '—'; $('r-range').textContent = '';
+    setStatus(res && res.error ? res.error : (post && !post.ok ? 'Error: ' + post.error : 'Could not find boards matching every clue. Check the clues, or the limits in Settings.'), 'warn');
+    $('bid-head').textContent = '—'; $('bids').innerHTML = ''; return;
+  }
+  $('r-mean').textContent = fmt(res.mean);
+  $('r-range').textContent = `likely ${fmt(res.p05)} – ${fmt(res.p95)}`;
+  const q = res.quality === 'exact' ? '' : res.quality === 'approx' ? ' · approximate (few boards matched the value clues exactly)' : ' · rough (very few matching boards)';
+  setStatus(`${res.n.toLocaleString()} matching boards sampled in ${post.ms} ms${q}${!bounds ? ' · working out lowest/highest…' : bounds.error ? ' · bounds unavailable' : ''}`, res.quality === 'exact' ? '' : 'warn');
+  renderBids(res, bounds);
+}
+function renderBids(res, bounds) {
+  const s = state.settings;
+  const bt = bidTable(res.samples, s, bounds && bounds.min, bounds && bounds.max);
+  const lo = res.p05 - 2 * s.bidStep, hi = res.p95 + s.bidStep;
+  const rows = bt.rows.filter(r => r.price >= lo && r.price <= hi);
+  $('bid-head').innerHTML = bt.maxBid ? `Stay in up to <b>${fmt(bt.maxBid)}</b>` : `Don't bid above the opening ${fmt(s.startBid)}`;
+  $('bids').innerHTML = `<tr><th>Price</th><th>If you win</th><th>Chance it's profitable</th><th>If outbid here</th></tr>` +
+    rows.map(r => `<tr class="${r.price === bt.maxBid ? 'max' : ''}"><td>${fmt(r.price)}</td><td class="${r.profit >= 0 ? 'pos' : 'neg'}">${r.profit >= 0 ? '+' : ''}${fmt(r.profit)}</td><td>${Math.round(r.chanceProfit * 100)}%</td><td>+${fmt(r.payoutIfOutbid)}</td></tr>`).join('');
+  $('bid-note').textContent = `"If you win" is the expected board value minus the price. "If outbid here" is your expected ${Math.round(s.loserShare * 100)}% share when someone else wins at that price and overpays. Staying in is worth it while the first is at least the second.`;
+}
+let flashT = null;
+function flash(t) { setStatus(t, 'warn'); clearTimeout(flashT); flashT = setTimeout(() => renderResults(), 3500); }
+
+buildChart();
+changed();
